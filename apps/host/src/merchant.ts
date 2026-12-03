@@ -58,6 +58,7 @@ export function merchantRoutes(fleet: Fleet): Hono {
   const app = new Hono();
   // replay guard: a signed payment can buy exactly one answer, even while its settlement is still in flight
   const seen = new Map<string, number>();
+  const worked = new WeakSet<Request>();
   app.use("/a/:label/v1/chat/completions", async (c, next) => {
     const sig = c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT");
     if (!sig) return next();
@@ -78,8 +79,9 @@ export function merchantRoutes(fleet: Fleet): Hono {
     if (seen.has(h)) return c.json({ error: "this payment was already used" }, 409);
     seen.set(h, now);
     await next();
-    // nothing was settled (bad payment, or no answer): the same signed payment may be retried
-    if (c.res.status >= 400) seen.delete(h);
+    // released only when the payment was rejected before any paid work started;
+    // once the agent has bought upstream inference for this payment, the id stays spent
+    if (c.res.status >= 400 && !worked.has(c.req.raw)) seen.delete(h);
   });
   app.use(
     paymentMiddleware(
@@ -132,6 +134,7 @@ export function merchantRoutes(fleet: Fleet): Hono {
     const isDemo = c.req.header("x-gc-demo") === fleet.demoSecret;
 
     const system = await systemPrompt(label, g);
+    worked.add(c.req.raw);
     try {
       const out = await rt.upstream(g.upstream, [{ role: "system", content: system }, ...messages], maxTokens);
       await rt.ledger.write(
