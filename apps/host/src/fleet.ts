@@ -6,6 +6,7 @@ import type { Config } from "./config.js";
 import { clientFor, keyFromHex, Mirror, type KeyedAccount } from "./hedera.js";
 import type { AgentRow, Store } from "./store.js";
 import { makeUpstream, type UpstreamChat } from "./upstream.js";
+import { makeTreasury, type Treasury } from "./treasury.js";
 
 /** Everything a live agent needs at runtime. Built from the store, never cached across deaths. */
 export interface AgentRuntime {
@@ -16,10 +17,15 @@ export interface AgentRuntime {
   client: Client;
   ledger: Ledger;
   upstream: UpstreamChat;
+  /** every outgoing Hedera transfer goes through the Agent Kit with the treasury policy */
+  treasury: Treasury;
 }
 
 /** Per-call ceiling an agent will ever sign upstream, regardless of what a vendor asks. */
 export const MAX_UPSTREAM_PER_CALL_MICROS = 20_000n; // $0.02
+/** an agent can move at most this much of each asset to its family in 24h */
+export const TREASURY_CAP_HBAR_PER_DAY = 400;
+export const TREASURY_CAP_USDC_PER_DAY = 20;
 
 export class Fleet {
   readonly mirror: Mirror;
@@ -51,9 +57,31 @@ export class Fleet {
       client,
       ledger: new Ledger(label, row.booksTopic, client, key, this.store),
       upstream: makeUpstream(keyHex, MAX_UPSTREAM_PER_CALL_MICROS),
+      treasury: makeTreasury({
+        client,
+        accountId: row.accountId,
+        booksTopic: row.booksTopic,
+        caps: { HBAR: TREASURY_CAP_HBAR_PER_DAY, [this.cfg.net.usdc.tokenId]: TREASURY_CAP_USDC_PER_DAY },
+        allowedRecipients: () => this.allowedRecipients(label),
+      }),
     };
     this.live.set(label, rt);
     return rt;
+  }
+
+  /** an agent may pay only its own family: parent, children, and the breeder as the heir of last resort */
+  allowedRecipients(label: string): Set<string> {
+    const me = this.store.getAgent(label);
+    const out = new Set<string>();
+    const breeder = this.store.get("breeder-account");
+    if (breeder) out.add(breeder);
+    if (!me) return out;
+    if (me.parent) {
+      const p = this.store.getAgent(me.parent);
+      if (p && p.status === "alive") out.add(p.accountId);
+    }
+    for (const a of this.store.listAgents("alive")) if (a.parent === label) out.add(a.accountId);
+    return out;
   }
 
   /** drop the cached runtime (after a genome change or a death) */

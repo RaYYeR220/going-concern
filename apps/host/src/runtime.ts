@@ -30,6 +30,7 @@ export async function boot(ports: { naming: NamingPort; maker: MakerPort }, env 
   if (!accountId) throw new Error(`breeder ${evm} has no Hedera ${cfg.HEDERA_NETWORK} account yet: send HBAR to that EVM address first`);
   const breederAccount: KeyedAccount = { accountId, key, evmAddress: evm };
   registerBuilderAccount(fleet, accountId, "builder");
+  store.set("breeder-account", accountId);
 
   let fleetTopic = store.get("fleet-topic");
   if (!fleetTopic) {

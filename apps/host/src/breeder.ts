@@ -103,23 +103,13 @@ export class Breeder {
     const funder: KeyedAccount = parent ? parent.account : this.breeder;
     const funderClient = clientFor(this.cfg.HEDERA_NETWORK, funder);
     try {
-      const created = await createAgentAccount(funderClient, key, seed.hederaTinybar, `going concern ${label}`);
+      // a parent pays only for the account itself here; the rest of the seed moves through its treasury policy below
+      const openingTinybar = parent ? (seed.hederaTinybar < 100_000_000n ? seed.hederaTinybar : 100_000_000n) : seed.hederaTinybar;
+      const created = await createAgentAccount(funderClient, key, openingTinybar, `going concern ${label}`);
       const self: KeyedAccount = { accountId: created.accountId, key, evmAddress: evm };
       const selfClient = clientFor(this.cfg.HEDERA_NETWORK, self);
       const topic = await createBooksTopic(selfClient, key, `going concern books ${label}`);
       selfClient.close();
-
-      const capitalTxs: { chain: string; tx: string; what: string }[] = [{ chain: this.cfg.net.caip2, tx: created.txId, what: "account+hbar" }];
-      if (seed.hederaUsdcMicros > 0n) {
-        const tx = await transferToken(funderClient, funder, created.accountId, this.cfg.net.usdc.tokenId, seed.hederaUsdcMicros, `seed ${label}`);
-        capitalTxs.push({ chain: this.cfg.net.caip2, tx, what: "usdc" });
-      }
-      if (seed.baseUsdcMicros > 0n) {
-        const tx = parent
-          ? await this.baseMoney.sendWithAuthorization(parent.keyHex, evm, seed.baseUsdcMicros)
-          : await this.baseMoney.sendFromRelayer(evm, seed.baseUsdcMicros);
-        capitalTxs.push({ chain: "eip155:8453", tx, what: "base-usdc" });
-      }
 
       const row: AgentRow = {
         label,
@@ -138,6 +128,27 @@ export class Breeder {
       };
       this.fleet.store.insertAgent(row, keyHex);
 
+      const capitalTxs: { chain: string; tx: string; what: string; amount: bigint }[] = [
+        { chain: this.cfg.net.caip2, tx: created.txId, what: "account+hbar", amount: openingTinybar },
+      ];
+      const restTinybar = seed.hederaTinybar - openingTinybar;
+      if (parent && restTinybar > 0n) {
+        const tx = await parent.treasury.sendHbar(created.accountId, Number(restTinybar) / 1e8, `seed ${label}`);
+        capitalTxs.push({ chain: this.cfg.net.caip2, tx, what: "hbar", amount: restTinybar });
+      }
+      if (seed.hederaUsdcMicros > 0n) {
+        const tx = parent
+          ? await parent.treasury.sendToken(this.cfg.net.usdc.tokenId, created.accountId, Number(seed.hederaUsdcMicros) / 1e6, `seed ${label}`)
+          : await transferToken(funderClient, funder, created.accountId, this.cfg.net.usdc.tokenId, seed.hederaUsdcMicros, `seed ${label}`);
+        capitalTxs.push({ chain: this.cfg.net.caip2, tx, what: "usdc", amount: seed.hederaUsdcMicros });
+      }
+      if (seed.baseUsdcMicros > 0n) {
+        const tx = parent
+          ? await this.baseMoney.sendWithAuthorization(parent.keyHex, evm, seed.baseUsdcMicros)
+          : await this.baseMoney.sendFromRelayer(evm, seed.baseUsdcMicros);
+        capitalTxs.push({ chain: "eip155:8453", tx, what: "base-usdc", amount: seed.baseUsdcMicros });
+      }
+
       const rt = this.fleet.runtime(label)!;
       const seedUsd =
         (await tinybarToMicros(seed.hederaTinybar)) + seed.hederaUsdcMicros + seed.baseUsdcMicros;
@@ -146,10 +157,9 @@ export class Breeder {
           this.fleet.entry(rt, {
             kind: "capital-in",
             category: parent ? "seed-from-parent" : "seed-from-breeder",
-            amount:
-              c.what === "account+hbar" ? seed.hederaTinybar.toString() : c.what === "usdc" ? seed.hederaUsdcMicros.toString() : seed.baseUsdcMicros.toString(),
+            amount: c.amount.toString(),
             asset:
-              c.what === "account+hbar"
+              c.what === "account+hbar" || c.what === "hbar"
                 ? { kind: "hbar" }
                 : c.what === "usdc"
                   ? { kind: "hts", tokenId: this.cfg.net.usdc.tokenId, decimals: 6, symbol: "USDC" }
@@ -228,7 +238,10 @@ export class Breeder {
     const estateTxs: { token: string; amount: string; tx: string }[] = [];
     for (const [tid, amt] of tokens) {
       if (amt <= 0n) continue;
-      const tx = await transferToken(rt.client, rt.account, heir.accountId, tid, amt, `estate of ${label}`);
+      const tx =
+        tid === this.cfg.net.usdc.tokenId
+          ? await rt.treasury.sendToken(tid, heir.accountId, Number(amt) / 1e6, `estate of ${label}`)
+          : await transferToken(rt.client, rt.account, heir.accountId, tid, amt, `estate of ${label}`);
       estateTxs.push({ token: tid, amount: amt.toString(), tx });
     }
 

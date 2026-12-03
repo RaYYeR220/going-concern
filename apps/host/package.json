@@ -21,6 +21,10 @@
     "hono": "^4.13.23",
     "viem": "^2.58.8",
     "zod": "^4.6.6",
-    "@going-concern/audit": "workspace:*"
+    "@going-concern/audit": "workspace:*",
+    "@hashgraph/hedera-agent-kit": "4.2.0"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4"
   }
 }
