@@ -12,7 +12,7 @@
  *    revenue nor a transfer between fleet accounts ("never topped up")
  * Exit code 1 if any claim fails to verify or a top-up is found.
  */
-import { Mirror, findTopUps, readFleet, rebuildBooks, toMirrorTxId, type Books } from "@going-concern/audit";
+import { Mirror, SAUCERSWAP_V2, findTopUps, readFleet, rebuildBooks, toMirrorTxId, type Books } from "@going-concern/audit";
 
 const args = new Map<string, string>();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i]!.replace(/^--/, ""), process.argv[i + 1] ?? "");
@@ -65,7 +65,7 @@ for (const { m, b } of rows) {
   }
 }
 
-const topUps = await findTopUps(mirror, history, booked, FACILITATOR_FEE_PAYERS);
+const topUps = await findTopUps(mirror, history, booked, FACILITATOR_FEE_PAYERS, new Set(SAUCERSWAP_V2[network === "testnet" ? "testnet" : "mainnet"]));
 console.log(`\ntop-ups after genesis: ${topUps.length}`);
 for (const t of topUps) console.log(`    ✗ ${t.account} ← ${t.from} ${t.asset} ${t.amount} (${t.tx})`);
 failures += topUps.length;

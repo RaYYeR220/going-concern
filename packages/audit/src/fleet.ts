@@ -87,29 +87,15 @@ export async function findTopUps(
   history: FleetHistory,
   bookedRevenueTxs: Set<string>,
   facilitatorFeePayers: Set<string>,
+  dexContracts: Set<string> = new Set(),
 ): Promise<Inflow[]> {
   if (!history.genesisAt) return [];
   const fleetAccounts = new Set([history.breeder, ...history.members.map((m) => m.account)]);
   const out: Inflow[] = [];
-  // a smart contract paying out (a DEX pool returning liquidity, fees or a swap) is not a top-up;
-  // a builder would have to fund from an account, which is what we look for
-  const contractCache = new Map<string, boolean>();
-  const isContract = async (id: string): Promise<boolean> => {
-    if (!contractCache.has(id)) {
-      try {
-        await mirror.get(`/api/v1/contracts/${id}`);
-        contractCache.set(id, true);
-      } catch {
-        contractCache.set(id, false);
-      }
-    }
-    return contractCache.get(id)!;
-  };
-  const outsiders = async (senders: string[]) => {
-    const r: string[] = [];
-    for (const s of senders) if (!fleetAccounts.has(s) && !(await isContract(s))) r.push(s);
-    return r;
-  };
+  // a DEX paying an agent back (liquidity, fees, swap output) is not a top-up, but only from the
+  // explicitly listed DEX contracts, and only inside a transaction the fleet account itself sent
+  const outsiders = (senders: string[], payer: string, acct: string) =>
+    senders.filter((s) => !fleetAccounts.has(s) && !(payer === acct && dexContracts.has(s)));
   // the breeder's own seed transactions happen at genesis; start a minute after the first birth
   const from = isoToHedera(new Date(Date.parse(history.genesisAt) + 60_000).toISOString());
   for (const acct of fleetAccounts) {
@@ -127,7 +113,7 @@ export async function findTopUps(
             .filter((x) => x.amount < 0 && x.account !== acct && !isSystemAccount(x.account) && !facilitatorFeePayers.has(x.account))
             .map((x) => x.account);
           if (booked || senders.length === 0) continue;
-          const ext = await outsiders(senders);
+          const ext = outsiders(senders, mirrorId.split("-")[0]!, acct);
           if (ext.length === 0) continue;
           out.push({ account: acct, from: ext.join(","), tx: mirrorId, at: tx.consensus_timestamp, asset: "HBAR", amount: String(t.amount) });
         }
@@ -135,7 +121,7 @@ export async function findTopUps(
           if (t.account !== acct || t.amount <= 0) continue;
           const senders = (tx.token_transfers ?? []).filter((x) => x.token_id === t.token_id && x.amount < 0).map((x) => x.account);
           if (booked) continue;
-          const ext = await outsiders(senders);
+          const ext = outsiders(senders, mirrorId.split("-")[0]!, acct);
           if (ext.length === 0) continue;
           out.push({ account: acct, from: ext.join(","), tx: mirrorId, at: tx.consensus_timestamp, asset: t.token_id, amount: String(t.amount) });
         }
@@ -150,3 +136,9 @@ function isSystemAccount(id: string): boolean {
   const n = Number(id.split(".")[2]);
   return n > 0 && n <= 1000;
 }
+
+/** SaucerSwap V2 contracts a maker legitimately receives from (pool, position manager, router, WHBAR). */
+export const SAUCERSWAP_V2: Record<"mainnet" | "testnet", string[]> = {
+  mainnet: ["0.0.3964804", "0.0.4053945", "0.0.3949434", "0.0.1456985", "0.0.5808826"],
+  testnet: ["0.0.9283328", "0.0.1308184", "0.0.1414040", "0.0.15057", "0.0.5286055"],
+};
