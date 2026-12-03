@@ -12,24 +12,5 @@ data/
 coverage/
 .turbo/
 .vercel/
-# working notes never ship
-BRIEF.md
-SHIP-STATE.md
-ARCHITECTURE.md
-ALTERNATIVES.md
-.remember/
-MEMORY.md
-superpowers/
-docs/superpowers/
-.agents/
-.claude/
-*-internal/
-*-backup*
-*.bundle
-scratch/
-ui-prototypes/
-mockups/
-design-ref/
-variants/
 *.tsbuildinfo
 next-env.d.ts
