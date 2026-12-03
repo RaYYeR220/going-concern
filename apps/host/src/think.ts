@@ -1,3 +1,4 @@
+import { publicError } from "./errors.js";
 import type { AgentRuntime, Fleet } from "./fleet.js";
 import type { MerchantGenome } from "@going-concern/core";
 
@@ -49,7 +50,7 @@ export async function think<T extends Record<string, unknown>>(
       usedFallback: !decision,
     };
   } catch (e) {
-    return { decision: fallback, rationale: `fallback: ${(e as Error).message.slice(0, 120)}`, paidMicros: 0n, paymentTx: null, usedFallback: true };
+    return { decision: fallback, rationale: `fallback: ${publicError(e, 120)}`, paidMicros: 0n, paymentTx: null, usedFallback: true };
   }
 }
 

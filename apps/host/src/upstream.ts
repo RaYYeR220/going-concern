@@ -1,3 +1,4 @@
+import { publicError } from "./errors.js";
 import { decodePaymentResponseHeader, wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
@@ -81,7 +82,7 @@ export function makeUpstream(agentKeyHex: `0x${string}`, maxPerCallMicros: bigin
         body: JSON.stringify({ model: v.model, messages, max_tokens: maxTokens, temperature: 0.4 }),
       });
     } catch (e) {
-      throw new UpstreamRefused(`upstream payment refused or failed: ${(e as Error).message}`);
+      throw new UpstreamRefused(`upstream payment refused or failed: ${publicError(e)}`);
     }
     if (!res.ok) throw new Error(`upstream ${v.host} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const body = (await res.json()) as {

@@ -1,3 +1,4 @@
+import { publicError } from "./errors.js";
 /**
  * Live context sold by the "defi-brief" product: a compact snapshot of the
  * largest SaucerSwap V2 pools, fetched at answer time so it is never stale.
@@ -44,6 +45,6 @@ export async function liveDefiContext(): Promise<string> {
     cache = { text, at: Date.now() };
     return text;
   } catch (e) {
-    return `(live market data unavailable: ${(e as Error).message}; answer from general knowledge and say so)`;
+    return `(live market data unavailable: ${publicError(e, 80)}; answer from general knowledge and say so)`;
   }
 }
