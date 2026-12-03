@@ -163,37 +163,36 @@ export function classifierFor(history: FleetHistory): (payer: string) => "extern
 }
 
 /**
- * Where did a payer's money come from? Every account that credited it before its
- * first payment to the fleet. A "customer" funded by the fleet's own wallets is
- * not a customer. If the history before that first payment is longer than we
- * scan, the result is inconclusive rather than clean.
+ * Where did a payer's money come from? Every account that credited it, in any
+ * transaction up to and including its LAST payment the audit counted as revenue.
+ * A "customer" funded by the fleet's own wallets is not a customer. The result is
+ * conclusive only if every one of those revenue payments was found in the scan.
  */
 export async function payerProvenance(
   mirror: Mirror,
   payer: string,
   controlled: Set<string>,
-  fleetAccounts: Set<string>,
-  maxPages = 10,
+  revenueTxs: Set<string>,
+  maxPages = 20,
 ): Promise<{ payer: string; fundedBy: string[]; builderFunded: boolean; conclusive: boolean }> {
   const funders = new Set<string>();
+  const seen = new Set<string>();
   let next: string | null = `/api/v1/transactions?account.id=${payer}&order=asc&limit=100`;
   let pages = 0;
-  let reachedFirstPayment = false;
-  while (next && !reachedFirstPayment) {
-    if (pages++ >= maxPages) return { payer, fundedBy: [...funders], builderFunded: [...funders].some((f) => controlled.has(f)), conclusive: false };
+  while (next && seen.size < revenueTxs.size) {
+    if (pages++ >= maxPages) break;
     const r: { transactions: MirrorTx[]; links: { next: string | null } } = await mirror.get(next);
     for (const tx of r.transactions) {
       if (tx.result !== "SUCCESS") continue;
       const all = [...tx.transfers, ...(tx.token_transfers ?? [])];
-      if (all.some((t) => t.account === payer && t.amount < 0) && all.some((t) => fleetAccounts.has(t.account) && t.amount > 0)) {
-        reachedFirstPayment = true;
-        break;
+      if (all.some((t) => t.account === payer && t.amount > 0)) {
+        for (const t of all) if (t.amount < 0 && t.account !== payer && Number(t.account.split(".")[2]) > 1000) funders.add(t.account);
       }
-      if (!all.some((t) => t.account === payer && t.amount > 0)) continue;
-      for (const t of all) if (t.amount < 0 && t.account !== payer && Number(t.account.split(".")[2]) > 1000) funders.add(t.account);
+      if (revenueTxs.has(tx.transaction_id)) seen.add(tx.transaction_id);
+      if (seen.size === revenueTxs.size) break;
     }
     next = r.links.next;
   }
   const fundedBy = [...funders];
-  return { payer, fundedBy, builderFunded: fundedBy.some((f) => controlled.has(f)), conclusive: true };
+  return { payer, fundedBy, builderFunded: fundedBy.some((f) => controlled.has(f)), conclusive: seen.size === revenueTxs.size };
 }

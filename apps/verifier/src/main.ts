@@ -83,19 +83,27 @@ const payers = new Set(rows.flatMap(({ b }) => b.externalPayers));
 // provenance: an outside payer whose money came from the fleet or the builder is not an outside payer
 const fleetIds = new Set([history.breeder, ...history.members.map((m) => m.account)]);
 const controlled = new Set([...fleetIds, ...history.builderAccounts, ...history.demoAccounts]);
-if (payers.size) console.log("\noutside payers and where their money came from:");
-for (const raw of payers) {
-  // an EVM-address payer is resolved to its account first; anything unresolvable is reported, never skipped
-  let p = raw;
-  if (!/^\d+\.\d+\.\d+$/.test(p)) p = (await mirror.accountForEvm(p).catch(() => null)) ?? "";
-  const pr = p ? await payerProvenance(mirror, p, controlled, fleetIds).catch(() => null) : null;
+// every payment the audit counted as outside revenue, grouped by the payer the chain names
+const revenueByPayer = new Map<string, Set<string>>();
+for (const { b } of rows)
+  for (const e of b.entries)
+    if (e.entry.kind === "revenue" && e.verdict === "verified" && e.chainClass === "external" && e.chainCounterparty) {
+      const set = revenueByPayer.get(e.chainCounterparty) ?? new Set<string>();
+      set.add(toMirrorTxId(e.entry.txRef));
+      revenueByPayer.set(e.chainCounterparty, set);
+    }
+if (revenueByPayer.size) console.log("\noutside payers and where their money came from:");
+for (const [payer, txs] of revenueByPayer) {
+  // only Hedera accounts can be traced here; anything else is reported as unchecked, never passed
+  const pr = /^\d+\.\d+\.\d+$/.test(payer) ? await payerProvenance(mirror, payer, controlled, txs).catch(() => null) : null;
   if (!pr) {
-    console.log(`    ? ${raw}: provenance could not be checked`);
+    console.log(`    ? ${payer}: provenance could not be checked`);
     failures++;
     continue;
   }
   const flag = pr.builderFunded ? "✗" : pr.conclusive ? "·" : "?";
-  console.log(`    ${flag} ${p} funded by ${pr.fundedBy.join(", ") || "unknown"}${pr.builderFunded ? "  ← funded by the fleet or the builder" : pr.conclusive ? "" : "  (history too long to scan: inconclusive)"}`);
+  const note = pr.builderFunded ? "  ← funded by the fleet or the builder" : pr.conclusive ? "" : "  (not every counted payment was found in the scanned history: inconclusive)";
+  console.log(`    ${flag} ${payer} (${txs.size} payment${txs.size === 1 ? "" : "s"}) funded by ${pr.fundedBy.join(", ") || "unknown"}${note}`);
   if (pr.builderFunded || !pr.conclusive) failures++;
 }
 console.log(`\nfleet: external revenue ${usd(total.rev)} from ${payers.size} payers · costs ${usd(total.cost)} · operating ${usd(total.op)}`);
