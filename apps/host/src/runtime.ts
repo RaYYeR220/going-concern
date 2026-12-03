@@ -19,9 +19,12 @@ export interface Runtime {
 }
 
 /** Wires the host from the environment. Naming and maker ports are injected so each can be swapped or stubbed. */
-export async function boot(ports: { naming: NamingPort; maker: MakerPort }, env = process.env): Promise<Runtime> {
+export type Ports = { naming: NamingPort; maker: MakerPort };
+
+export async function boot(makePorts: (cfg: Config, store: Store) => Ports | Promise<Ports>, env = process.env): Promise<Runtime & { ports: Ports }> {
   const cfg = loadConfig(env);
   const store = new Store(cfg.DATA_DIR, cfg.VAULT_KEY);
+  const ports = await makePorts(cfg, store);
   const fleet = new Fleet(cfg, store);
 
   const key = keyFromHex(cfg.BREEDER_KEY);
@@ -52,7 +55,7 @@ export async function boot(ports: { naming: NamingPort; maker: MakerPort }, env 
       demo = new DemoBuyer(cfg, did, env.DEMO_BUYER_KEY, fleet.demoSecret);
     }
   }
-  return { cfg, store, fleet, breeder, breederAccount, fleetTopic, demo, baseMoney };
+  return { cfg, store, fleet, breeder, breederAccount, fleetTopic, demo, baseMoney, ports };
 }
 
 /** Local runs without ENS or a maker module: every call is a visible no-op, never a fake success. */

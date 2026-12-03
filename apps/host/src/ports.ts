@@ -1,9 +1,17 @@
-import type { MakerPort, NamingPort } from "./breeder.js";
+import type { Config } from "./config.js";
+import { ensNaming } from "./naming.js";
+import { offlinePorts, type Ports } from "./runtime.js";
+import type { Store } from "./store.js";
 
 /**
- * Adapters to the ENS naming package and the maker package. Filled in once
- * both packages are wired; until then the host runs with the offline ports.
+ * Real adapters when configured. ENS naming needs ETH_RPC (mainnet, or a local
+ * fork of it for tests) and ENS_PARENT; without them the host runs with the
+ * visible offline naming port.
  */
-export async function loadPorts(): Promise<{ naming: NamingPort; maker: MakerPort }> {
-  throw new Error("naming and maker adapters not wired yet");
+export function loadPorts(cfg: Config, store: Store, env = process.env): Ports {
+  const naming =
+    env.ETH_RPC && env.ENS_PARENT
+      ? ensNaming(cfg, store, { ethRpc: env.ETH_RPC, parentLabel: env.ENS_PARENT, register8004: env.ENS_8004 !== "0" })
+      : offlinePorts.naming;
+  return { naming, maker: offlinePorts.maker };
 }

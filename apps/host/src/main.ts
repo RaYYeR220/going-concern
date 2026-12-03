@@ -2,14 +2,11 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { apiRoutes } from "./api.js";
 import { merchantRoutes } from "./merchant.js";
-import { boot, offlinePorts } from "./runtime.js";
+import { boot } from "./runtime.js";
 import { loadPorts } from "./ports.js";
 
-const ports = await loadPorts().catch((e) => {
-  console.warn(`ports unavailable, running offline: ${(e as Error).message}`);
-  return offlinePorts;
-});
-const rt = await boot(ports);
+const rt = await boot(loadPorts);
+const { ports } = rt;
 const { cfg, fleet, breeder } = rt;
 
 const app = new Hono();

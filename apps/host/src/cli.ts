@@ -1,12 +1,12 @@
 import { describeGenome } from "./genetics.js";
 import { microsToTinybar } from "@going-concern/audit";
-import { boot, offlinePorts } from "./runtime.js";
+import { boot } from "./runtime.js";
+import { ensSetup } from "./naming.js";
 import { loadPorts } from "./ports.js";
 import type { Seed } from "./breeder.js";
 
 const cmd = process.argv[2];
-const ports = await loadPorts().catch(() => offlinePorts);
-const rt = await boot(ports);
+const rt = await boot(loadPorts);
 
 switch (cmd) {
   case "status": {
@@ -31,6 +31,18 @@ switch (cmd) {
     };
     const born = await rt.breeder.genesis((g) => (g.species === "merchant" ? merchantSeed : makerSeed));
     for (const a of born) console.log(`born ${a.label} ${a.accountId} books ${a.booksTopic}`);
+    break;
+  }
+  case "ens-setup": {
+    if (!process.env.ETH_RPC || !process.env.ENS_PARENT) throw new Error("set ETH_RPC and ENS_PARENT");
+    const r = await ensSetup(rt.cfg, rt.store, {
+      ethRpc: process.env.ETH_RPC,
+      parentLabel: process.env.ENS_PARENT,
+      durationDays: Number(process.env.ENS_DAYS ?? 60),
+      fleetTopic: rt.fleetTopic,
+    });
+    console.log(`fleet registry ${r.registry}`);
+    for (const tx of r.txs) console.log(tx);
     break;
   }
   case "epoch": {

@@ -22,7 +22,8 @@
     "viem": "^2.58.8",
     "zod": "^4.6.6",
     "@going-concern/audit": "workspace:*",
-    "@hashgraph/hedera-agent-kit": "4.2.0"
+    "@hashgraph/hedera-agent-kit": "4.2.0",
+    "@going-concern/ens": "workspace:*"
   },
   "devDependencies": {
     "vitest": "^3.2.4"
