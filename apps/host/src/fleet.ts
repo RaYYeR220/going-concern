@@ -1,0 +1,75 @@
+import type { Client, PrivateKey } from "@hiero-ledger/sdk";
+import type { BookEntry, MerchantGenome } from "@going-concern/core";
+import { Ledger } from "./books.js";
+import type { Config } from "./config.js";
+import { clientFor, keyFromHex, Mirror, type KeyedAccount } from "./hedera.js";
+import type { AgentRow, Store } from "./store.js";
+import { makeUpstream, type UpstreamChat } from "./upstream.js";
+
+/** Everything a live agent needs at runtime. Built from the store, never cached across deaths. */
+export interface AgentRuntime {
+  row: AgentRow;
+  account: KeyedAccount;
+  key: PrivateKey;
+  keyHex: `0x${string}`;
+  client: Client;
+  ledger: Ledger;
+  upstream: UpstreamChat;
+}
+
+/** Per-call ceiling an agent will ever sign upstream, regardless of what a vendor asks. */
+export const MAX_UPSTREAM_PER_CALL_MICROS = 20_000n; // $0.02
+
+export class Fleet {
+  readonly mirror: Mirror;
+  private live = new Map<string, AgentRuntime>();
+
+  constructor(
+    readonly cfg: Config,
+    readonly store: Store,
+  ) {
+    this.mirror = new Mirror(cfg.net.mirror);
+  }
+
+  runtime(label: string): AgentRuntime | null {
+    const cached = this.live.get(label);
+    if (cached) return cached;
+    const row = this.store.getAgent(label);
+    if (!row || row.status !== "alive") return null;
+    const keyHex = this.store.agentKeyHex(label) as `0x${string}`;
+    const key = keyFromHex(keyHex);
+    const account: KeyedAccount = { accountId: row.accountId, key, evmAddress: row.evm };
+    const client = clientFor(this.cfg.HEDERA_NETWORK, account);
+    const rt: AgentRuntime = {
+      row,
+      account,
+      key,
+      keyHex,
+      client,
+      ledger: new Ledger(label, row.booksTopic, client, key, this.store),
+      upstream: makeUpstream(keyHex, MAX_UPSTREAM_PER_CALL_MICROS),
+    };
+    this.live.set(label, rt);
+    return rt;
+  }
+
+  /** drop the cached runtime (after a genome change or a death) */
+  forget(label: string): void {
+    const rt = this.live.get(label);
+    rt?.client.close();
+    this.live.delete(label);
+  }
+
+  alive(): AgentRow[] {
+    return this.store.listAgents("alive");
+  }
+
+  merchantGenome(label: string): MerchantGenome | null {
+    const row = this.store.getAgent(label);
+    return row?.genome.species === "merchant" ? row.genome : null;
+  }
+
+  entry(rt: AgentRuntime, e: Omit<BookEntry, "v" | "agent" | "at">): BookEntry {
+    return { v: 1, agent: rt.row.label, at: new Date().toISOString(), ...e };
+  }
+}
