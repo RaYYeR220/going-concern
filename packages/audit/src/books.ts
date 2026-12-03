@@ -106,11 +106,16 @@ export async function rebuildBooks(
     } else if (c.entry.kind === "cost" && c.entry.counterpartyClass === "vendor") vendorCosts += usd;
   }
 
-  // a demo cost must be matched by a demo sale; any excess is treated as an ordinary cost
+  // a demo cost must be matched by a verified, builder-paid demo sale: never more of them than demo sales,
+  // never more in total than demo revenue. Anything beyond that is an ordinary operating cost.
   if (demoCostCount > demoSales && demoCostCount > 0) {
     const excess = (demoCosts * BigInt(demoCostCount - demoSales)) / BigInt(demoCostCount);
     demoCosts -= excess;
     vendorCosts += excess;
+  }
+  if (demoCosts > revenueDemo) {
+    vendorCosts += demoCosts - revenueDemo;
+    demoCosts = revenueDemo;
   }
   const networkFeesTinybar = await feesPaidBy(mirror, opts.accountId, opts.since, opts.until);
   const networkFees = await tinybarToMicros(networkFeesTinybar);

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Breeder } from "./breeder.js";
 import type { DemoBuyer } from "./demo.js";
 import type { Fleet } from "./fleet.js";
@@ -95,7 +96,9 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
   const perIp = new Map<string, number[]>();
   app.post("/api/demo/hire", async (c) => {
     if (!demo) return c.json({ error: "demo buyer not configured" }, 503);
-    const ip = c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    // proxy headers are trusted only when the host is told it sits behind one
+    const forwarded = process.env.TRUST_PROXY === "1" ? c.req.header("x-forwarded-for")?.split(",").pop()?.trim() : undefined;
+    const ip = forwarded ?? getConnInfo(c).remote.address ?? "unknown";
     const now = Date.now();
     const hits = (perIp.get(ip) ?? []).filter((t) => now - t < 3_600_000);
     if (hits.length >= 6) return c.json({ error: "six demo calls per hour per visitor; the agents are real and so are their costs" }, 429);

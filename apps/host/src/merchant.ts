@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { HTTPFacilitatorClient } from "@x402/core/server";
+import { decodePaymentSignatureHeader } from "@x402/core/http";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import type { MerchantGenome } from "@going-concern/core";
@@ -62,7 +63,15 @@ export function merchantRoutes(fleet: Fleet): Hono {
     if (!sig) return next();
     const now = Date.now();
     for (const [k, t] of seen) if (now - t > 15 * 60_000) seen.delete(k);
-    const h = createHash("sha256").update(sig).digest("hex");
+    // key on what was signed (the Hedera transaction bytes), not on how the header happens to be encoded
+    let canonical: string;
+    try {
+      const p = decodePaymentSignatureHeader(sig) as { payload?: Record<string, unknown> };
+      canonical = String(p.payload?.transaction ?? JSON.stringify(p.payload ?? {}));
+    } catch {
+      return c.json({ error: "malformed payment header" }, 400);
+    }
+    const h = createHash("sha256").update(canonical).digest("hex");
     if (seen.has(h)) return c.json({ error: "this payment was already used" }, 409);
     seen.set(h, now);
     return next();
