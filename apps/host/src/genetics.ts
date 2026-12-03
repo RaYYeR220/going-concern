@@ -10,7 +10,7 @@ export const BOUNDS = {
     reserveRatio: [0.2, 0.8] as const,
   },
   maker: {
-    widthBps: [200, 4_000] as const, // ±1% … ±20%
+    widthBps: [200, 8_000] as const, // ±1% … ±40%: small makers only break even on wide ranges
     rebalanceTriggerFrac: [0.05, 0.45] as const,
     volLookbackHours: [6, 72] as const,
     volMultiplier: [0.5, 4] as const,
@@ -55,8 +55,8 @@ function mutateMaker(g: MakerGenome, rate: number): MakerGenome {
 export const GENESIS: Genome[] = [
   { species: "merchant", upstream: "telnyx/llama-3.3-70b", priceMicros: 5_000, maxTokens: 512, priceStep: 1.2, reserveRatio: 0.4, product: "general" },
   { species: "merchant", upstream: "telnyx/llama-3.3-70b", priceMicros: 9_000, maxTokens: 768, priceStep: 1.15, reserveRatio: 0.5, product: "defi-brief" },
-  { species: "maker", widthBps: 600, rebalanceTriggerFrac: 0.2, volLookbackHours: 24, volMultiplier: 1.5, deployFrac: 0.7 },
-  { species: "maker", widthBps: 2_000, rebalanceTriggerFrac: 0.3, volLookbackHours: 48, volMultiplier: 2.5, deployFrac: 0.7 },
+  { species: "maker", widthBps: 2_000, rebalanceTriggerFrac: 0.2, volLookbackHours: 24, volMultiplier: 1.5, deployFrac: 0.7 },
+  { species: "maker", widthBps: 6_000, rebalanceTriggerFrac: 0.3, volLookbackHours: 48, volMultiplier: 2.5, deployFrac: 0.8 },
 ];
 
 const WORDS = [
