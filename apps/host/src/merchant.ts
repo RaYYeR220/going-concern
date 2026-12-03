@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import { Hono } from "hono";
+import { Transaction } from "@hiero-ledger/sdk";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
@@ -63,18 +63,23 @@ export function merchantRoutes(fleet: Fleet): Hono {
     if (!sig) return next();
     const now = Date.now();
     for (const [k, t] of seen) if (now - t > 15 * 60_000) seen.delete(k);
-    // key on what was signed (the Hedera transaction bytes), not on how the header happens to be encoded
-    let canonical: string;
+    // key on the payment's identity on Hedera: the signed transaction's id (payer + valid start).
+    // The network itself never accepts the same id twice, so neither do we.
+    let h: string;
     try {
-      const p = decodePaymentSignatureHeader(sig) as { payload?: Record<string, unknown> };
-      canonical = String(p.payload?.transaction ?? JSON.stringify(p.payload ?? {}));
+      const p = decodePaymentSignatureHeader(sig) as { payload?: { transaction?: unknown } };
+      if (typeof p.payload?.transaction !== "string") throw new Error("no transaction");
+      const tx = Transaction.fromBytes(Buffer.from(p.payload.transaction, "base64"));
+      if (!tx.transactionId) throw new Error("no transaction id");
+      h = tx.transactionId.toString();
     } catch {
       return c.json({ error: "malformed payment header" }, 400);
     }
-    const h = createHash("sha256").update(canonical).digest("hex");
     if (seen.has(h)) return c.json({ error: "this payment was already used" }, 409);
     seen.set(h, now);
-    return next();
+    await next();
+    // nothing was settled (bad payment, or no answer): the same signed payment may be retried
+    if (c.res.status >= 400) seen.delete(h);
   });
   app.use(
     paymentMiddleware(
