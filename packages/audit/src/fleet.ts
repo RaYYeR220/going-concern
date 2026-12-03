@@ -18,6 +18,9 @@ export interface FleetMember {
 
 export interface FleetHistory {
   breeder: string;
+  /** accounts the breeder declared as builder-controlled (its own wallets, the demo buyer): never outside revenue */
+  builderAccounts: string[];
+  demoAccounts: string[];
   genesisAt: string | null;
   members: FleetMember[];
   epochs: { epoch: number; at: string; actions: unknown }[];
@@ -34,6 +37,8 @@ export async function readFleet(mirror: Mirror, fleetTopic: string): Promise<Fle
   const epochs: FleetHistory["epochs"] = [];
   let genesisAt: string | null = null;
   let breeder = "";
+  const builderAccounts = new Set<string>();
+  const demoAccounts = new Set<string>();
   for (const m of msgs) {
     const d = decodeMessage(m.message) as Record<string, unknown> | null;
     if (!d) continue;
@@ -60,11 +65,14 @@ export async function readFleet(mirror: Mirror, fleetTopic: string): Promise<Fle
         mem.diedAt = String(d.at);
         mem.cause = String(d.cause);
       }
+    } else if (d.t === "builder-accounts" && m.payer === breeder) {
+      for (const a of (d.builder as string[] | undefined) ?? []) builderAccounts.add(a);
+      for (const a of (d.demo as string[] | undefined) ?? []) demoAccounts.add(a);
     } else if (d.t === "epoch") {
       epochs.push({ epoch: Number(d.epoch), at: String(d.at), actions: d.actions });
     }
   }
-  return { breeder, genesisAt, members: [...members.values()], epochs };
+  return { breeder, builderAccounts: [...builderAccounts], demoAccounts: [...demoAccounts], genesisAt, members: [...members.values()], epochs };
 }
 
 export interface Inflow {
@@ -88,6 +96,8 @@ export async function findTopUps(
   bookedRevenueTxs: Set<string>,
   facilitatorFeePayers: Set<string>,
   dexContracts: Set<string> = new Set(),
+  /** only USDC is money among tokens; an airdropped junk token is nobody's top-up */
+  usdcTokenId?: string,
 ): Promise<Inflow[]> {
   if (!history.genesisAt) return [];
   const fleetAccounts = new Set([history.breeder, ...history.members.map((m) => m.account)]);
@@ -119,6 +129,7 @@ export async function findTopUps(
         }
         for (const t of tx.token_transfers ?? []) {
           if (t.account !== acct || t.amount <= 0) continue;
+          if (usdcTokenId && t.token_id !== usdcTokenId) continue;
           const senders = (tx.token_transfers ?? []).filter((x) => x.token_id === t.token_id && x.amount < 0).map((x) => x.account);
           if (booked) continue;
           const ext = outsiders(senders, mirrorId.split("-")[0]!, acct);
@@ -142,3 +153,11 @@ export const SAUCERSWAP_V2: Record<"mainnet" | "testnet", string[]> = {
   mainnet: ["0.0.3964804", "0.0.4053945", "0.0.3949434", "0.0.1456985", "0.0.5808826"],
   testnet: ["0.0.9283328", "0.0.1308184", "0.0.1414040", "0.0.15057", "0.0.5286055"],
 };
+
+/** classify a payer the way the audit does: fleet and builder accounts are never outside revenue */
+export function classifierFor(history: FleetHistory): (payer: string) => "external" | "internal" | "demo" {
+  const fleet = new Set([history.breeder, ...history.members.map((m) => m.account), ...history.members.map((m) => m.evm.toLowerCase())]);
+  const builder = new Set(history.builderAccounts);
+  const demo = new Set(history.demoAccounts);
+  return (payer) => (demo.has(payer) ? "demo" : builder.has(payer) || fleet.has(payer) || fleet.has(payer.toLowerCase()) ? "internal" : "external");
+}

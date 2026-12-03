@@ -12,7 +12,7 @@
  *    revenue nor a transfer between fleet accounts ("never topped up")
  * Exit code 1 if any claim fails to verify or a top-up is found.
  */
-import { Mirror, SAUCERSWAP_V2, findTopUps, readFleet, rebuildBooks, toMirrorTxId, type Books } from "@going-concern/audit";
+import { Mirror, SAUCERSWAP_V2, classifierFor, findTopUps, readFleet, rebuildBooks, toMirrorTxId, type Books } from "@going-concern/audit";
 
 const args = new Map<string, string>();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i]!.replace(/^--/, ""), process.argv[i + 1] ?? "");
@@ -23,22 +23,27 @@ if (!fleetTopic) {
   process.exit(2);
 }
 const mirror = new Mirror(`https://${network}.mirrornode.hedera.com`);
+const USDC = network === "testnet" ? "0.0.429274" : "0.0.456858";
 const baseRpc = args.get("base-rpc") ?? "https://base-rpc.publicnode.com";
 const FACILITATOR_FEE_PAYERS = new Set(["0.0.10571514", "0.0.7162784"]); // Blocky402 mainnet, testnet
 
 const usd = (m: bigint) => `${m < 0n ? "-" : ""}$${(Number(m < 0n ? -m : m) / 1e6).toFixed(4)}`;
 
 const history = await readFleet(mirror, fleetTopic);
+const classify = classifierFor(history);
 console.log(`fleet topic ${fleetTopic} · breeder ${history.breeder} · genesis ${history.genesisAt ?? "—"} · ${history.members.length} agents ever · ${history.epochs.length} epochs\n`);
 
 let failures = 0;
 const booked = new Set<string>();
 const rows: { m: (typeof history.members)[number]; b: Books }[] = [];
 for (const m of history.members) {
-  const b = await rebuildBooks(mirror, { agent: m.label, accountId: m.account, evm: m.evm, topicId: m.books, baseRpc });
+  const b = await rebuildBooks(mirror, { agent: m.label, accountId: m.account, evm: m.evm, topicId: m.books, baseRpc, usdcTokenId: USDC, classify });
   rows.push({ m, b });
-  for (const e of b.entries) if (e.entry.kind === "revenue" && e.verdict === "verified") booked.add(toMirrorTxId(e.entry.txRef));
+  // only sales proven to come from someone else may explain an inflow
+  for (const e of b.entries)
+    if (e.entry.kind === "revenue" && e.verdict === "verified" && (e.chainClass === "external" || e.chainClass === "demo")) booked.add(toMirrorTxId(e.entry.txRef));
   failures += b.unverified;
+  if (b.errors) console.log(`    ! ${m.label}: ${b.errors} lookup(s) failed (sources unavailable); rerun to complete`);
 }
 
 console.log("agent              status  revenue(ext)  revenue(demo)  vendor     network    operating  claims  unverified  payers");
@@ -59,13 +64,13 @@ for (const { m, b } of rows) {
     ].join(" "),
   );
   for (const e of b.entries) {
-    if ((e.entry.kind === "revenue" || e.entry.kind === "cost") && e.verdict !== "verified") {
+    if ((e.entry.kind === "revenue" || e.entry.kind === "cost") && !["verified", "pending"].includes(e.verdict)) {
       console.log(`    ✗ seq ${e.seq} ${e.entry.kind} ${e.entry.category} ${e.entry.txRef}: ${e.verdict} (${e.why ?? ""})`);
     }
   }
 }
 
-const topUps = await findTopUps(mirror, history, booked, FACILITATOR_FEE_PAYERS, new Set(SAUCERSWAP_V2[network === "testnet" ? "testnet" : "mainnet"]));
+const topUps = await findTopUps(mirror, history, booked, FACILITATOR_FEE_PAYERS, new Set(SAUCERSWAP_V2[network === "testnet" ? "testnet" : "mainnet"]), USDC);
 console.log(`\ntop-ups after genesis: ${topUps.length}`);
 for (const t of topUps) console.log(`    ✗ ${t.account} ← ${t.from} ${t.asset} ${t.amount} (${t.tx})`);
 failures += topUps.length;

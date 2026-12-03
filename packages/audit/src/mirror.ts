@@ -11,8 +11,9 @@ export class Mirror {
       const res = await fetch(url, { headers: { accept: "application/json" } });
       if (res.ok) return (await res.json()) as T;
       if (res.status === 404) throw new MirrorNotFound(url);
-      if (attempt >= 3 || res.status < 500) throw new Error(`mirror ${res.status} ${url}`);
-      await sleep(500 * 2 ** attempt);
+      const retryable = res.status >= 500 || res.status === 429;
+      if (attempt >= 4 || !retryable) throw new Error(`mirror ${res.status} ${path.split("?")[0]}`);
+      await sleep(600 * 2 ** attempt);
     }
   }
 
@@ -56,6 +57,26 @@ export class Mirror {
     const tokens = new Map<string, bigint>();
     for (const t of r.balance.tokens) tokens.set(t.token_id, BigInt(t.balance));
     return { hbarTinybar: BigInt(r.balance.balance), tokens };
+  }
+
+  /** every token the account is associated with, paginated (the account endpoint caps at 50) */
+  async accountTokens(accountId: string): Promise<{ tokenId: string; balance: bigint }[]> {
+    const out: { tokenId: string; balance: bigint }[] = [];
+    let next: string | null = `/api/v1/accounts/${accountId}/tokens?limit=100`;
+    while (next) {
+      const r: { tokens: { token_id: string; balance: number }[]; links: { next: string | null } } = await this.get(next);
+      for (const t of r.tokens) out.push({ tokenId: t.token_id, balance: BigInt(t.balance) });
+      next = r.links.next;
+    }
+    return out;
+  }
+
+  /** HBAR/USD from the network's own exchange rate (optionally at a past consensus time) */
+  async hbarUsd(atTimestamp?: string): Promise<number> {
+    const r = await this.get<{ current_rate: { cent_equivalent: number; hbar_equivalent: number } }>(
+      `/api/v1/network/exchangerate${atTimestamp ? `?timestamp=${atTimestamp}` : ""}`,
+    );
+    return r.current_rate.cent_equivalent / r.current_rate.hbar_equivalent / 100;
   }
 
   async topicMessages(topicId: string, afterSeq = 0): Promise<{ seq: number; at: string; payer: string; message: string }[]> {

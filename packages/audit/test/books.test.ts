@@ -77,6 +77,17 @@ function baseReceipt(from: string, value: bigint, status: "success" | "reverted"
   } as unknown as TransactionReceipt;
 }
 
+const opts = (o: Partial<Parameters<typeof rebuildBooks>[1]> = {}) => ({
+  agent: "g0-alder",
+  accountId: AGENT,
+  evm: AGENT_EVM,
+  topicId: "0.0.1",
+  baseRpc: "",
+  usdcTokenId: USDC,
+  classify: () => "external" as const,
+  ...o,
+});
+
 beforeAll(() => {
   // HBAR at $0.05 for fee valuation
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ priceUsd: 0.05 }), { status: 200 }));
@@ -98,6 +109,7 @@ describe("rebuildBooks", () => {
       "0.0.10571514-1765000000-000000001": usdcSale("0.0.10571514-1765000000-000000001", 5000),
       "0.0.10571514-1765000000-000000002": usdcSale("0.0.10571514-1765000000-000000002", 5000),
       "0.0.10571514-1765000000-000000003": usdcSale("0.0.10571514-1765000000-000000003", 5000, "0.0.7777"),
+      "0.0.10571514-1765000000-000000004": { ...usdcSale("0.0.10571514-1765000000-000000004", 1), token_transfers: [{ token_id: "0.0.31337", account: "0.0.9999", amount: -1 }, { token_id: "0.0.31337", account: AGENT, amount: 1 }] },
     },
     [
       entry({}), // real sale
@@ -106,6 +118,8 @@ describe("rebuildBooks", () => {
       entry({ txRef: "0.0.10571514@1765000000.000000099" }), // NEGATIVE CONTROL: tx does not exist
       entry({ kind: "cost", category: "upstream-inference", chain: "eip155:8453", amount: "2000", usdMicros: "2000", txRef: goodBase, counterparty: "x402.telnyx.com", counterpartyClass: "vendor", asset: { kind: "erc20", address: BASE_USDC, decimals: 6, symbol: "USDC" } }),
       entry({ kind: "cost", category: "upstream-inference", chain: "eip155:8453", amount: "2000", usdMicros: "2000", txRef: forgedBase, counterparty: "x402.telnyx.com", counterpartyClass: "vendor", asset: { kind: "erc20", address: BASE_USDC, decimals: 6, symbol: "USDC" } }), // NEGATIVE CONTROL: someone else paid
+      entry({ txRef: "0.0.10571514@1765000000.000000004", asset: { kind: "hts", tokenId: "0.0.31337", decimals: 0, symbol: "JUNK" }, amount: "1", usdMicros: "1000000000" }), // NEGATIVE CONTROL: an airdropped junk token claimed as $1000
+      entry({ usdMicros: "999999" }), // NEGATIVE CONTROL: the real sale booked twice, with an inflated value
       JSON.stringify({ t: "decision", v: 1, agent: "g0-alder", kind: "price-review" }),
     ],
     [
@@ -115,19 +129,27 @@ describe("rebuildBooks", () => {
   );
 
   it("verifies real claims and rejects every forged one", async () => {
-    const b = await rebuildBooks(mirror, { agent: "g0-alder", accountId: AGENT, evm: AGENT_EVM, topicId: "0.0.1", baseRpc: "", baseClient: base });
+    const b = await rebuildBooks(mirror, opts({ baseClient: base }));
     const verdicts = b.entries.map((e) => e.verdict);
-    expect(verdicts).toEqual(["verified", "mismatch", "mismatch", "missing", "verified", "mismatch"]);
+    expect(verdicts).toEqual(["verified", "mismatch", "mismatch", "missing", "verified", "mismatch", "mismatch", "mismatch"]);
     expect(b.revenueExternal).toBe(5000n);
-    expect(b.vendorCosts).toBe(2000n);
-    expect(b.unverified).toBe(4);
+    // the unproven cost still counts against the agent; the junk-token "sale" and the duplicate count for nothing
+    expect(b.vendorCosts).toBe(4000n);
+    expect(b.unverified).toBe(6);
   });
 
   it("counts only fees the agent itself paid, read from the mirror node", async () => {
-    const b = await rebuildBooks(mirror, { agent: "g0-alder", accountId: AGENT, evm: AGENT_EVM, topicId: "0.0.1", baseRpc: "", baseClient: base });
+    const b = await rebuildBooks(mirror, opts({ baseClient: base }));
     expect(b.networkFeesTinybar).toBe(100_000n);
     // 100k tinybar = 0.001 HBAR = $0.00005 at $0.05
     expect(b.networkFees).toBe(50n);
-    expect(b.operatingProfit).toBe(5000n - 2000n - 50n);
+    expect(b.operatingProfit).toBe(5000n - 4000n - 50n);
+  });
+
+  it("values a sale at what the chain moved, and classifies the payer from the chain", async () => {
+    const b = await rebuildBooks(mirror, opts({ baseClient: base, classify: (p) => (p === "0.0.9999" ? "demo" : "external") }));
+    expect(b.revenueExternal).toBe(0n);
+    expect(b.revenueDemo).toBe(5000n);
+    expect(b.externalPayers).toEqual([]);
   });
 });
