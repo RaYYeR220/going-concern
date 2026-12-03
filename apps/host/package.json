@@ -23,7 +23,8 @@
     "zod": "^4.6.6",
     "@going-concern/audit": "workspace:*",
     "@hashgraph/hedera-agent-kit": "4.2.0",
-    "@going-concern/ens": "workspace:*"
+    "@going-concern/ens": "workspace:*",
+    "@going-concern/maker": "workspace:*"
   },
   "devDependencies": {
     "vitest": "^3.2.4"

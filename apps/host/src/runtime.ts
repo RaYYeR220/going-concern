@@ -21,11 +21,11 @@ export interface Runtime {
 /** Wires the host from the environment. Naming and maker ports are injected so each can be swapped or stubbed. */
 export type Ports = { naming: NamingPort; maker: MakerPort };
 
-export async function boot(makePorts: (cfg: Config, store: Store) => Ports | Promise<Ports>, env = process.env): Promise<Runtime & { ports: Ports }> {
+export async function boot(makePorts: (cfg: Config, store: Store, fleet: Fleet) => Ports | Promise<Ports>, env = process.env): Promise<Runtime & { ports: Ports }> {
   const cfg = loadConfig(env);
   const store = new Store(cfg.DATA_DIR, cfg.VAULT_KEY);
-  const ports = await makePorts(cfg, store);
   const fleet = new Fleet(cfg, store);
+  const ports = await makePorts(cfg, store, fleet);
 
   const key = keyFromHex(cfg.BREEDER_KEY);
   const evm = evmAddressOf(key);
