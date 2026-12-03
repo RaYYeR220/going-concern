@@ -41,8 +41,8 @@ const Env = z.object({
   PUBLIC_URL: z.string().url().default("http://localhost:8787"),
   PORT: z.coerce.number().default(8787),
   BASE_RPC: z.string().url().default("https://base-rpc.publicnode.com"),
-  /** upstream inference vendor; "offline" is for unit tests only and is refused on mainnet */
-  UPSTREAM: z.enum(["telnyx", "blockrun", "offline"]).default("telnyx"),
+  /** the fleet's ENS parent label: agents are <label>.<ENS_PARENT>.eth */
+  ENS_PARENT: z.string().default("going-concern"),
   /** optional override of the x402 facilitator */
   FACILITATOR_URL: z.string().url().optional(),
   EPOCH_HOURS: z.coerce.number().default(6),
@@ -51,11 +51,12 @@ const Env = z.object({
 
 export type Config = z.infer<typeof Env> & { net: NetConstants };
 
+export function ensNameOf(cfg: { ENS_PARENT: string }, label: string): string {
+  return `${label}.${cfg.ENS_PARENT}.eth`;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = Env.parse(env);
-  if (parsed.HEDERA_NETWORK === "mainnet" && parsed.UPSTREAM === "offline") {
-    throw new Error("UPSTREAM=offline is not allowed on mainnet");
-  }
   const net = NETS[parsed.HEDERA_NETWORK];
   return { ...parsed, net: { ...net, facilitator: parsed.FACILITATOR_URL ?? net.facilitator } };
 }

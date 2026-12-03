@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { BookEntry, Genome, Species } from "@going-concern/core";
 
-export type AgentStatus = "alive" | "dead";
+/** pending: key saved, account not finished · alive · dying: being wound down · dead */
+export type AgentStatus = "pending" | "alive" | "dying" | "dead";
 
 export interface AgentRow {
   label: string;
@@ -67,7 +68,19 @@ export class Store {
         hcs_tx TEXT
       );
       CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS spends (account TEXT NOT NULL, asset TEXT NOT NULL, amount REAL NOT NULL, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS spends (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, asset TEXT NOT NULL, amount REAL NOT NULL, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        hcs_tx TEXT,
+        seq INTEGER
+      );
       CREATE TABLE IF NOT EXISTS decisions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         agent TEXT NOT NULL,
@@ -147,6 +160,19 @@ export class Store {
     this.db.prepare(`UPDATE agents SET ens_name = ? WHERE label = ?`).run(name, label);
   }
 
+  /** the account and books topic exist: the agent is alive */
+  completeBirth(label: string, accountId: string, booksTopic: string): void {
+    this.db.prepare(`UPDATE agents SET account_id = ?, books_topic = ?, status = 'alive' WHERE label = ?`).run(accountId, booksTopic, label);
+  }
+
+  setAccount(label: string, accountId: string): void {
+    this.db.prepare(`UPDATE agents SET account_id = ? WHERE label = ?`).run(accountId, label);
+  }
+
+  setStatus(label: string, status: AgentStatus): void {
+    this.db.prepare(`UPDATE agents SET status = ? WHERE label = ?`).run(status, label);
+  }
+
   markDead(label: string, cause: string, at: string): void {
     this.db.prepare(`UPDATE agents SET status = 'dead', died_at = ?, cause_of_death = ? WHERE label = ?`).run(at, cause, label);
   }
@@ -204,10 +230,44 @@ export class Store {
           .get(account, asset, since) as { s: number };
         return r.s;
       },
-      add: (asset: string, amount: number, at: number): void => {
-        this.db.prepare(`INSERT INTO spends (account, asset, amount, at) VALUES (?, ?, ?, ?)`).run(account, asset, amount, at);
+      add: (asset: string, amount: number, at: number): number => {
+        const r = this.db.prepare(`INSERT INTO spends (account, asset, amount, at) VALUES (?, ?, ?, ?)`).run(account, asset, amount, at);
+        return Number(r.lastInsertRowid);
+      },
+      remove: (id: number): void => {
+        this.db.prepare(`DELETE FROM spends WHERE id = ?`).run(id);
       },
     };
+  }
+
+  // ---- outbox: every HCS write is persisted before it is attempted ----------
+  enqueue(agent: string, topic: string, kind: string, message: string): number {
+    const r = this.db
+      .prepare(`INSERT INTO outbox (agent, topic, kind, message, created_at) VALUES (?, ?, ?, ?, ?)`)
+      .run(agent, topic, kind, message, new Date().toISOString());
+    return Number(r.lastInsertRowid);
+  }
+
+  pendingOutbox(agent: string): { id: number; topic: string; kind: string; message: string; attempts: number }[] {
+    return this.db
+      .prepare(`SELECT id, topic, kind, message, attempts FROM outbox WHERE agent = ? AND hcs_tx IS NULL ORDER BY id`)
+      .all(agent) as { id: number; topic: string; kind: string; message: string; attempts: number }[];
+  }
+
+  outboxAgents(): string[] {
+    return (this.db.prepare(`SELECT DISTINCT agent FROM outbox WHERE hcs_tx IS NULL`).all() as { agent: string }[]).map((r) => r.agent);
+  }
+
+  outboxDone(id: number, hcsTx: string, seq: number): void {
+    this.db.prepare(`UPDATE outbox SET hcs_tx = ?, seq = ? WHERE id = ?`).run(hcsTx, seq, id);
+  }
+
+  outboxRow(id: number): { hcs_tx: string | null; seq: number | null } {
+    return this.db.prepare(`SELECT hcs_tx, seq FROM outbox WHERE id = ?`).get(id) as { hcs_tx: string | null; seq: number | null };
+  }
+
+  outboxFailed(id: number, error: string): void {
+    this.db.prepare(`UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?`).run(error, id);
   }
 
   // ---- kv --------------------------------------------------------------------

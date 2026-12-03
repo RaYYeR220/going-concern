@@ -39,14 +39,22 @@ setInterval(maybeEpoch, 60_000);
 
 let makerRunning = false;
 setInterval(async () => {
-  if (makerRunning) return;
+  if (makerRunning || epochRunning) return;
   makerRunning = true;
   try {
     for (const a of fleet.alive().filter((x) => x.species === "maker")) {
-      const r = fleet.runtime(a.label);
-      if (r) await ports.maker.tick(r).catch((e) => console.error(`maker ${a.label}`, e));
+      // the same per-agent lock as the audit's wind-down and price review: never two actors on one account
+      await fleet
+        .withLock(a.label, async () => {
+          const r = fleet.runtime(a.label);
+          if (r) await ports.maker.tick(r);
+        })
+        .catch((e) => console.error(`maker ${a.label}`, e));
     }
   } finally {
     makerRunning = false;
   }
 }, 10 * 60_000);
+
+// queued HCS writes (a sale that settled while a topic write hiccupped) are retried until they land
+setInterval(() => void fleet.flushOutboxes().catch(() => undefined), 30_000);

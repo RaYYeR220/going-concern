@@ -24,6 +24,7 @@ export class TreasuryPolicy extends AbstractPolicy {
   readonly description = "Allowlisted recipients and a rolling 24h cap per asset; refuses what it cannot read";
   readonly relevantTools = [TRANSFER_HBAR_TOOL, TRANSFER_FUNGIBLE_TOKEN_TOOL];
   readonly refusals: { at: string; tool: string; reason: string }[] = [];
+  lastReservation: number | null = null;
 
   constructor(
     private readonly caps: Record<string, number>, // asset ("HBAR" or token id) → max per 24h, display units
@@ -60,7 +61,8 @@ export class TreasuryPolicy extends AbstractPolicy {
     if (typeof memo === "string" && memo.startsWith(ESTATE_MEMO)) return false;
     const used = this.spends.usedSince(asset, Date.now() - 86_400_000);
     if (used + total > cap) return refuse(`${asset} 24h cap ${cap} would be exceeded (${used} used, ${total} asked)`);
-    this.spends.add(asset, total, Date.now());
+    // reserved now, released by the treasury if the transfer then fails
+    this.lastReservation = this.spends.add(asset, total, Date.now());
     return false;
   }
 }
@@ -71,14 +73,24 @@ export const ESTATE_MEMO = "estate of ";
 
 export interface SpendLog {
   usedSince(asset: string, since: number): number;
-  add(asset: string, amount: number, at: number): void;
+  /** returns a reservation id */
+  add(asset: string, amount: number, at: number): number;
+  remove(id: number): void;
 }
 
 export function memorySpendLog(): SpendLog {
-  const xs: { asset: string; amount: number; at: number }[] = [];
+  const xs: { id: number; asset: string; amount: number; at: number }[] = [];
+  let n = 0;
   return {
     usedSince: (asset, since) => xs.filter((x) => x.asset === asset && x.at > since).reduce((a, x) => a + x.amount, 0),
-    add: (asset, amount, at) => void xs.push({ asset, amount, at }),
+    add: (asset, amount, at) => {
+      xs.push({ id: ++n, asset, amount, at });
+      return n;
+    },
+    remove: (id) => {
+      const i = xs.findIndex((x) => x.id === id);
+      if (i >= 0) xs.splice(i, 1);
+    },
   };
 }
 
@@ -97,7 +109,8 @@ export function makeTreasury(opts: {
   allowedRecipients: () => Set<string>;
   spends?: SpendLog;
 }): Treasury {
-  const policy = new TreasuryPolicy(opts.caps, opts.allowedRecipients, opts.spends);
+  const spends = opts.spends ?? memorySpendLog();
+  const policy = new TreasuryPolicy(opts.caps, opts.allowedRecipients, spends);
   const context: Context = {
     accountId: opts.accountId,
     mode: AgentMode.AUTONOMOUS,
@@ -108,18 +121,27 @@ export function makeTreasury(opts: {
   );
   const api = new HederaAgentAPI(opts.client, context, tools);
 
+  const release = () => {
+    if (policy.lastReservation !== null) spends.remove(policy.lastReservation);
+    policy.lastReservation = null;
+  };
   const run = async (method: string, args: Record<string, unknown>): Promise<string> => {
     const before = policy.refusals.length;
+    policy.lastReservation = null;
     let out: string;
     try {
       out = await api.run(method, args);
     } catch (e) {
       if (policy.refusals.length > before) throw new PolicyRefusal(policy.refusals.at(-1)!.reason);
+      release(); // a transfer that failed on chain does not use up the day's allowance
       throw e;
     }
     if (policy.refusals.length > before) throw new PolicyRefusal(policy.refusals.at(-1)!.reason);
     const id = /(\d+\.\d+\.\d+@\d+\.\d+)/.exec(out)?.[1];
-    if (!id) throw new Error(`treasury transfer did not return a transaction id: ${out.slice(0, 200)}`);
+    if (!id) {
+      release();
+      throw new Error(`treasury transfer did not return a transaction id: ${out.slice(0, 200)}`);
+    }
     return id;
   };
 

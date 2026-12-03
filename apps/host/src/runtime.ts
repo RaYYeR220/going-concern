@@ -55,6 +55,10 @@ export async function boot(makePorts: (cfg: Config, store: Store, fleet: Fleet) 
       demo = new DemoBuyer(cfg, did, env.DEMO_BUYER_KEY, fleet.demoSecret);
     }
   }
+  // finish anything a crash interrupted, and tell the world which payers are ours
+  await breeder.recoverPending().catch((e) => console.error("recovery", e));
+  await breeder.ensureBreederUsdc().catch(() => undefined);
+  await breeder.declareBuilderAccounts().catch(() => undefined);
   return { cfg, store, fleet, breeder, breederAccount, fleetTopic, demo, baseMoney, ports };
 }
 

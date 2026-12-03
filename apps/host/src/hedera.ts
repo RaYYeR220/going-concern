@@ -12,6 +12,7 @@ import {
   TopicId,
   TopicMessageSubmitTransaction,
   TransferTransaction,
+  type Transaction,
   type TransactionResponse,
 } from "@hiero-ledger/sdk";
 import type { HederaNet, NetConstants } from "./config.js";
@@ -55,10 +56,11 @@ export async function createAgentAccount(
   initialTinybar: bigint,
   memo: string,
 ): Promise<{ accountId: string; txId: string }> {
+  // no automatic associations: nobody can airdrop a token into an agent and block its account deletion
   const tx = new AccountCreateTransaction()
     .setECDSAKeyWithAlias(key)
     .setInitialBalance(Hbar.from(initialTinybar.toString(), HbarUnit.Tinybar))
-    .setMaxAutomaticTokenAssociations(-1)
+    .setMaxAutomaticTokenAssociations(0)
     .setAccountMemo(memo.slice(0, 100));
   const resp = await tx.execute(parentClient);
   const receipt = await resp.getReceipt(parentClient);
@@ -134,6 +136,17 @@ export async function transferToken(
 
 async function finish(client: Client, resp: TransactionResponse): Promise<string> {
   await resp.getReceipt(client);
+  return resp.transactionId.toString();
+}
+
+/**
+ * Run a transaction that the agent's key authorises but someone else pays for
+ * (the breeder pays the fees of a wind-down, so a broke agent can still be closed).
+ */
+export async function paidBy(payer: Client, tx: Transaction, agentKey: PrivateKey): Promise<string> {
+  const signed = await tx.freezeWith(payer).sign(agentKey);
+  const resp = await signed.execute(payer);
+  await resp.getReceipt(payer);
   return resp.transactionId.toString();
 }
 

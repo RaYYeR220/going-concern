@@ -32,6 +32,7 @@ export class Fleet {
   /** shared only between the demo buyer and the merchant route, in-process */
   readonly demoSecret = randomBytes(24).toString("hex");
   private live = new Map<string, AgentRuntime>();
+  private locks = new Map<string, Promise<unknown>>();
 
   constructor(
     readonly cfg: Config,
@@ -40,11 +41,15 @@ export class Fleet {
     this.mirror = new Mirror(cfg.net.mirror);
   }
 
-  runtime(label: string): AgentRuntime | null {
-    const cached = this.live.get(label);
-    if (cached) return cached;
+  /** a live agent's runtime; a dying one only when the caller is the one winding it down */
+  runtime(label: string, opts: { allowDying?: boolean } = {}): AgentRuntime | null {
     const row = this.store.getAgent(label);
-    if (!row || row.status !== "alive") return null;
+    if (!row || !(row.status === "alive" || (opts.allowDying && row.status === "dying"))) return null;
+    const cached = this.live.get(label);
+    if (cached) {
+      cached.row = row; // status and genome always come from the store
+      return cached;
+    }
     const keyHex = this.store.agentKeyHex(label) as `0x${string}`;
     const key = keyFromHex(keyHex);
     const account: KeyedAccount = { accountId: row.accountId, key, evmAddress: row.evm };
@@ -85,11 +90,27 @@ export class Fleet {
     return out;
   }
 
-  /** drop the cached runtime (after a genome change or a death) */
+  /** drop the cached runtime after a death; its client is closed only once nothing can still be using it */
   forget(label: string): void {
     const rt = this.live.get(label);
-    rt?.client.close();
     this.live.delete(label);
+    if (rt) setTimeout(() => rt.client.close(), 120_000).unref();
+  }
+
+  /** one thing at a time per agent: maker ticks, price reviews and the wind-down never overlap */
+  withLock<T>(label: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(label) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    this.locks.set(label, next.catch(() => undefined));
+    return next;
+  }
+
+  /** retry every queued HCS write (sales settle even when a topic write hiccups) */
+  async flushOutboxes(): Promise<void> {
+    for (const label of this.store.outboxAgents()) {
+      const rt = this.runtime(label, { allowDying: true });
+      if (rt) await rt.ledger.flush().catch(() => undefined);
+    }
   }
 
   alive(): AgentRow[] {

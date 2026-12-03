@@ -19,7 +19,7 @@ export async function think<T extends Record<string, unknown>>(
   const upstream: MerchantGenome["upstream"] =
     rt.row.genome.species === "merchant" ? rt.row.genome.upstream : "telnyx/llama-3.3-70b";
   const prompt = [
-    `You are ${rt.row.label}.goingconcern.eth, an autonomous agent-business that must earn more than it costs or be shut down.`,
+    `You are ${rt.row.ensName ?? rt.row.label}, an autonomous agent-business that must earn more than it costs or be shut down.`,
     task,
     `Context (JSON): ${JSON.stringify(context)}`,
     `Answer with ONE JSON object only: {"decision": {...}, "rationale": "<= 300 chars"}.`,

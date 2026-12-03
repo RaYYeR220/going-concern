@@ -2,7 +2,6 @@ import { HieroExecutor, Maker, amountsUsd, networkConfig, toHcsMessage, type Llm
 import type { MakerGenome } from "@going-concern/core";
 import type { MakerPort } from "./breeder.js";
 import type { AgentRuntime, Fleet } from "./fleet.js";
-import { submitToTopic } from "./hedera.js";
 import { publicError } from "./errors.js";
 import { think } from "./think.js";
 
@@ -76,14 +75,14 @@ export function makerPort(fleet: Fleet): MakerPort {
       });
 
       // the decision is public before anything moves
-      await submitToTopic(rt.client, rt.row.booksTopic, rt.key, toHcsMessage(record));
+      await rt.ledger.raw("maker-decision", toHcsMessage(record)).catch(() => undefined); // queued if HCS hiccups
       fleet.store.addDecision(rt.row.label, `maker:${record.final.action}`, { final: record.final, rationale: record.rationale, econ: record.econ }, null);
 
       const plan = m.planFor(record, state);
       if (!plan.steps.length) return;
       try {
         const result = await m.run(plan.steps, { agent: rt.row.label, hbarUsd: state.hbarUsd });
-        for (const e of result.entries) await rt.ledger.write(e);
+        for (const e of result.entries) await rt.ledger.write(e).catch(() => undefined);
         const now = Math.floor(Date.now() / 1000);
         const spent = plan.estCostUsd + (history.gasSpentUsd24h ?? 0);
         fleet.store.set(
@@ -103,7 +102,7 @@ export function makerPort(fleet: Fleet): MakerPort {
       const m = await makerFor(rt);
       for (const p of await m.positions()) {
         const r = await m.closePosition(p.serial, { burn: true });
-        for (const e of r.entries) await rt.ledger.write(e);
+        for (const e of r.entries) await rt.ledger.write(e).catch(() => undefined);
       }
       makers.delete(rt.row.label);
     },

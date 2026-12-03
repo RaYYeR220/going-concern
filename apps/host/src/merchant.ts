@@ -27,14 +27,17 @@ export function merchantRoutes(fleet: Fleet): Hono {
 
   resourceServer.onAfterSettle(async (ctx) => {
     const payTo = String(ctx.requirements.payTo);
-    const agent = fleet.alive().find((a) => a.accountId === payTo);
+    const agent = fleet.store.listAgents().find((a) => a.accountId === payTo);
     if (!agent) return;
-    const rt = fleet.runtime(agent.label);
+    const rt = fleet.runtime(agent.label, { allowDying: true });
     if (!rt) return;
+    const txRef = typeof ctx.result.transaction === "string" ? ctx.result.transaction : "";
+    if (!txRef) return; // nothing settled, nothing to book
     const asset = String(ctx.requirements.asset);
     const amount = BigInt(String(ctx.result.amount ?? ctx.requirements.amount));
     const payer = String(ctx.result.payer ?? "unknown");
-    const usdMicros = asset === "0.0.0" ? await tinybarToMicros(amount) : amount;
+    const usdMicros = asset === "0.0.0" ? await tinybarToMicros(amount).catch(() => 0n) : amount;
+    // persisted to the outbox before the HCS write: a settled sale is never lost, the flusher retries
     await rt.ledger.write(
       fleet.entry(rt, {
         kind: "revenue",
@@ -45,21 +48,29 @@ export function merchantRoutes(fleet: Fleet): Hono {
             ? { kind: "hbar" }
             : { kind: "hts", tokenId: cfg.net.usdc.tokenId, decimals: 6, symbol: "USDC" },
         chain: cfg.net.caip2,
-        txRef: String(ctx.result.transaction),
+        txRef,
         counterparty: payer,
         counterpartyClass: classifyPayer(fleet, payer),
         usdMicros: usdMicros.toString(),
       }),
-    );
+    ).catch(() => undefined);
   });
 
   const priceFor = (label: string): MerchantGenome | null => fleet.merchantGenome(label);
   const labelOf = (path: string): string => path.split("/")[2] ?? "";
 
   const app = new Hono();
-  // replay guard: a signed payment can buy exactly one answer, even while its settlement is still in flight
+  // a dead, dying or unknown agent answers 410 before any payment is quoted
+  app.use("/a/:label/v1/chat/completions", async (c, next) => {
+    const row = fleet.store.getAgent(c.req.param("label"));
+    if (!row || row.status !== "alive" || row.genome.species !== "merchant") return c.json({ error: "this agent is not trading" }, 410);
+    return next();
+  });
+  // replay guard: a signed payment can buy exactly one answer, even while its settlement is still in flight;
+  // and one payer can have at most two answers in progress, so a balance cannot be "spent" many times at once
   const seen = new Map<string, number>();
   const worked = new WeakSet<Request>();
+  const inflight = new Map<string, number>();
   app.use("/a/:label/v1/chat/completions", async (c, next) => {
     const sig = c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT");
     if (!sig) return next();
@@ -68,18 +79,28 @@ export function merchantRoutes(fleet: Fleet): Hono {
     // key on the payment's identity on Hedera: the signed transaction's id (payer + valid start).
     // The network itself never accepts the same id twice, so neither do we.
     let h: string;
+    let payerId: string;
     try {
       const p = decodePaymentSignatureHeader(sig) as { payload?: { transaction?: unknown } };
       if (typeof p.payload?.transaction !== "string") throw new Error("no transaction");
       const tx = Transaction.fromBytes(Buffer.from(p.payload.transaction, "base64"));
-      if (!tx.transactionId) throw new Error("no transaction id");
+      if (!tx.transactionId?.accountId) throw new Error("no transaction id");
       h = tx.transactionId.toString();
+      payerId = tx.transactionId.accountId.toString();
     } catch {
       return c.json({ error: "malformed payment header" }, 400);
     }
     if (seen.has(h)) return c.json({ error: "this payment was already used" }, 409);
+    if ((inflight.get(payerId) ?? 0) >= 2) return c.json({ error: "two answers already in progress for this payer" }, 429);
     seen.set(h, now);
-    await next();
+    inflight.set(payerId, (inflight.get(payerId) ?? 0) + 1);
+    try {
+      await next();
+    } finally {
+      const left = (inflight.get(payerId) ?? 1) - 1;
+      if (left <= 0) inflight.delete(payerId);
+      else inflight.set(payerId, left);
+    }
     // released only when the payment was rejected before any paid work started;
     // once the agent has bought upstream inference for this payment, the id stays spent
     if (c.res.status >= 400 && !worked.has(c.req.raw)) seen.delete(h);
@@ -136,9 +157,18 @@ export function merchantRoutes(fleet: Fleet): Hono {
 
     const system = await systemPrompt(label, g);
     worked.add(c.req.raw);
+    let out: Awaited<ReturnType<typeof rt.upstream>>;
     try {
-      const out = await rt.upstream(g.upstream, [{ role: "system", content: system }, ...messages], maxTokens);
-      await rt.ledger.write(
+      out = await rt.upstream(g.upstream, [{ role: "system", content: system }, ...messages], maxTokens);
+    } catch (e) {
+      // no answer, no charge: a non-2xx response means the payment is never settled
+      const reason = e instanceof UpstreamRefused ? "upstream payment refused by the agent's spend policy" : "upstream failed";
+      void rt.ledger.note("upstream-failure", { reason, detail: publicError(e) }).catch(() => undefined);
+      return c.json({ error: reason }, 502);
+    }
+    // the answer exists and the vendor is paid: book the cost (queued if HCS hiccups) and sell the answer either way
+    void rt.ledger
+      .write(
         fleet.entry(rt, {
           kind: "cost",
           category: isDemo ? "upstream-inference-demo" : "upstream-inference",
@@ -150,22 +180,17 @@ export function merchantRoutes(fleet: Fleet): Hono {
           counterpartyClass: "vendor",
           usdMicros: out.paidMicros.toString(),
         }),
-      );
-      return c.json({
-        id: `gc-${label}-${Date.now()}`,
-        object: "chat.completion",
-        created: Math.floor(Date.now() / 1000),
-        model: `${label}.goingconcern.eth`,
-        choices: [{ index: 0, message: { role: "assistant", content: out.content }, finish_reason: "stop" }],
-        usage: out.usage,
-        x_going_concern: { agent: label, upstream: out.model, upstream_payment: out.paymentTx },
-      });
-    } catch (e) {
-      // no answer, no charge: a non-2xx response means the payment is never settled
-      const reason = e instanceof UpstreamRefused ? "upstream payment refused by the agent's spend policy" : "upstream failed";
-      await rt.ledger.note("upstream-failure", { reason, detail: publicError(e) }).catch(() => undefined);
-      return c.json({ error: reason }, 502);
-    }
+      )
+      .catch(() => undefined);
+    return c.json({
+      id: `gc-${label}-${Date.now()}`,
+      object: "chat.completion",
+      created: Math.floor(Date.now() / 1000),
+      model: rt.row.ensName ?? label,
+      choices: [{ index: 0, message: { role: "assistant", content: out.content }, finish_reason: "stop" }],
+      usage: out.usage,
+      x_going_concern: { agent: label, upstream: out.model, upstream_payment: out.paymentTx },
+    });
   });
 
   return app;
@@ -193,7 +218,7 @@ function sanitize(m: unknown): ChatMessage[] | null {
 }
 
 async function systemPrompt(label: string, g: MerchantGenome): Promise<string> {
-  const who = `You are ${label}.goingconcern.eth, an independent agent that sells answers to other agents. Be precise and brief.`;
+  const who = `You are ${label}, an independent agent that sells answers to other agents. Be precise and brief.`;
   if (g.product === "defi-brief") {
     return `${who}\nYou specialise in Hedera DeFi. Live market context (SaucerSwap, fetched now):\n${await liveDefiContext()}`;
   }
