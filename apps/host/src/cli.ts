@@ -54,6 +54,22 @@ switch (cmd) {
     for (const tx of r.txs) console.log(tx);
     break;
   }
+  case "force-birth": {
+    // testnet only: exercise a parent-funded birth (treasury policy, seeding) without waiting for a profitable epoch
+    if (rt.cfg.HEDERA_NETWORK !== "testnet") throw new Error("force-birth is testnet-only");
+    const parent = rt.fleet.runtime(process.argv[3] ?? "");
+    if (!parent) throw new Error("usage: force-birth <living parent label>");
+    const { mutate } = await import("./genetics.js");
+    const child = await rt.breeder.birth({
+      genome: mutate(parent.row.genome),
+      generation: parent.row.generation + 1,
+      parent,
+      seed: { hederaTinybar: await microsToTinybar(60_000n), hederaUsdcMicros: 0n, baseUsdcMicros: 0n },
+      reason: "testnet: forced birth",
+    });
+    console.log(`born ${child.label} ${child.accountId} from ${parent.row.label}`);
+    break;
+  }
   case "epoch": {
     const r = await rt.breeder.epoch();
     console.log(JSON.stringify(r, null, 2));

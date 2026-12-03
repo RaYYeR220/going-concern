@@ -408,6 +408,7 @@ export class Breeder {
         ensTxs = (await this.naming.prune(label)).txs;
       } catch (e) {
         ensTxs = [`prune failed: ${publicError(e, 80)}`];
+        this.fleet.store.set(`ens-prune-pending:${label}`, "1"); // retried at the next audit
       }
 
       this.fleet.store.markDead(label, why, new Date().toISOString());
@@ -476,9 +477,20 @@ export class Breeder {
     const failures: { step: string; label: string; error: string }[] = [];
     const standings: AgentStanding[] = [];
     try {
-      // 0. finish any wind-down a previous run could not complete
+      // 0. finish any wind-down a previous run could not complete, and any name that was not pruned yet
+      await this.recoverPending().catch(() => undefined);
       for (const a of this.fleet.store.listAgents("dying")) {
         await this.death(a.label, "resumed").catch((e) => failures.push({ step: "death-resume", label: a.label, error: publicError(e, 120) }));
+      }
+      for (const a of this.fleet.store.listAgents("dead")) {
+        if (this.fleet.store.get(`ens-prune-pending:${a.label}`) !== "1") continue;
+        try {
+          const r = await this.naming.prune(a.label);
+          this.fleet.store.set(`ens-prune-pending:${a.label}`, "");
+          await this.announce("pruned", { label: a.label, ensTxs: r.txs }).catch(() => undefined);
+        } catch (e) {
+          failures.push({ step: "ens-prune-retry", label: a.label, error: publicError(e, 120) });
+        }
       }
 
       for (const row of this.fleet.alive()) {
@@ -613,7 +625,7 @@ export class Breeder {
     const r = await think(
       this.fleet,
       rt,
-      `Set your price per call for the next epoch. Your upstream cost is about $0.002 per call plus your own reasoning. You may move the price only within [${lo}, ${hi}] USDC micros.`,
+      `Set your price per call for the next epoch. Your upstream cost is about $0.002 per call plus your own reasoning. You may move the price only within [${lo}, ${hi}] USDC micros. The decision object must be exactly {"priceMicros": <integer>}.`,
       {
         product: g.product,
         currentPriceMicros: g.priceMicros,
@@ -624,7 +636,8 @@ export class Breeder {
         peers,
       },
       (raw) => {
-        const p = Number((raw as { priceMicros?: unknown } | null)?.priceMicros);
+        const o = raw as { priceMicros?: unknown; newPriceMicros?: unknown; price?: unknown } | null;
+        const p = Number(o?.priceMicros ?? o?.newPriceMicros ?? o?.price);
         return Number.isFinite(p) ? { priceMicros: Math.round(clamp(p, lo, hi)) } : null;
       },
       { priceMicros: g.priceMicros },
