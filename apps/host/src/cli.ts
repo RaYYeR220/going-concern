@@ -20,7 +20,7 @@ switch (cmd) {
     if (rt.store.get("genesis-at")) throw new Error("genesis already happened; the fleet is never re-seeded");
     // per-agent seed, sized for the ~$30 budget: merchants live on Base USDC for upstream, makers on Hedera inventory
     const merchantSeed: Seed = {
-      hederaTinybar: await microsToTinybar(BigInt(process.env.SEED_MERCHANT_HBAR_MICROS ?? "600000")),
+      hederaTinybar: await microsToTinybar(BigInt(process.env.SEED_MERCHANT_HBAR_MICROS ?? "1000000")),
       hederaUsdcMicros: 0n,
       baseUsdcMicros: BigInt(process.env.SEED_MERCHANT_BASE_MICROS ?? "1000000"),
     };

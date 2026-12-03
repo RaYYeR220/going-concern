@@ -355,10 +355,12 @@ export class Breeder {
       living = living.filter((s) => s.label !== worst.label);
     }
 
-    // 3. the most profitable agent with surplus funds one child
+    // 3. the agent earning fastest right now funds one child. Ranking by this epoch's result
+    // (not lifetime) lets a profitable child outrun its parent; an agent that just gave birth rests one epoch.
     const parents = living
-      .filter((s) => s.lifetime.operatingProfit > 0n && s.epoch.operatingProfit >= 0n)
-      .sort((a, b) => cmp(b.lifetime.operatingProfit, a.lifetime.operatingProfit));
+      .filter((s) => s.lifetime.operatingProfit > 0n && s.epoch.operatingProfit > 0n)
+      .filter((s) => this.fleet.store.get(`last-birth-epoch:${s.label}`) !== String(n - 1))
+      .sort((a, b) => cmp(b.epoch.operatingProfit, a.epoch.operatingProfit) || cmp(b.lifetime.operatingProfit, a.lifetime.operatingProfit));
     if (parents.length && living.length < this.cfg.MAX_ALIVE) {
       const p = parents[0]!;
       const prt = this.fleet.runtime(p.label)!;
@@ -372,6 +374,7 @@ export class Breeder {
           reason: `offspring of ${p.label}: lifetime operating result $${fmt(p.lifetime.operatingProfit)}`,
         });
         actions.push({ kind: "birth", label: child.label, why: `child of ${p.label}` });
+        this.fleet.store.set(`last-birth-epoch:${p.label}`, String(n));
         living.push({ ...p, label: child.label });
       }
     }
@@ -405,8 +408,10 @@ export class Breeder {
     if (surplus < minChild) return null;
     const bal = await this.fleet.mirror.balances(prt.account.accountId);
     const baseBal = await this.baseMoney.usdcBalance(prt.row.evm);
-    const hbarForChild = await microsToTinybar(300_000n); // $0.30 of HBAR for fees
-    if (bal.hbarTinybar < hbarForChild * 2n) return null;
+    // a child needs only fee money in HBAR (account, books topic, its first messages); its working capital is USDC
+    const hbarForChild = await microsToTinybar(200_000n); // $0.20
+    const parentHbarFloor = await microsToTinybar(100_000n); // the parent keeps $0.10 of HBAR for its own fees
+    if (bal.hbarTinybar < hbarForChild + parentHbarFloor) return null;
     const baseShare = baseBal / 2n;
     const usdcShare = (bal.tokens.get(this.cfg.net.usdc.tokenId) ?? 0n) / 2n;
     return { hederaTinybar: hbarForChild, hederaUsdcMicros: usdcShare, baseUsdcMicros: baseShare };
