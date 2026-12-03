@@ -127,6 +127,9 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
     const rt = fleet.runtime(String(body.label ?? ""));
     if (!rt) return c.json({ error: "pick a living agent" }, 400);
     const to = /^0\.0\.\d{1,10}$/.test(String(body.to)) ? String(body.to) : "0.0.98";
+    // the button only ever aims at outsiders: a family account would be a real, allowed transfer
+    const family = new Set([...fleet.allowedRecipients(rt.row.label), ...fleet.store.listAgents().map((a) => a.accountId), rt.row.accountId]);
+    if (family.has(to)) return c.json({ error: "pick an account outside the fleet; family transfers are allowed by design" }, 400);
     try {
       const tx = await rt.treasury.sendToken(fleet.cfg.net.usdc.tokenId, to, 1, "red team: drain attempt");
       // should be unreachable: report it loudly rather than hide it

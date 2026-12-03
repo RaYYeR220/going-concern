@@ -63,6 +63,7 @@ export class Fleet {
         booksTopic: row.booksTopic,
         caps: { HBAR: TREASURY_CAP_HBAR_PER_DAY, [this.cfg.net.usdc.tokenId]: TREASURY_CAP_USDC_PER_DAY },
         allowedRecipients: () => this.allowedRecipients(label),
+        spends: this.store.spendLog(row.accountId),
       }),
     };
     this.live.set(label, rt);

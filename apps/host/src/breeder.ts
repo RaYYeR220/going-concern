@@ -25,6 +25,7 @@ import { microsToTinybar, tinybarToMicros } from "@going-concern/audit";
 import type { AgentRow } from "./store.js";
 import { clamp, think } from "./think.js";
 import { registerBuilderAccount } from "./counterparties.js";
+import { ESTATE_MEMO } from "./treasury.js";
 
 /** ENS side of a birth or a death. Implemented by the naming adapter; a no-op port exists for local runs. */
 export interface NamingPort {
@@ -240,7 +241,7 @@ export class Breeder {
       if (amt <= 0n) continue;
       const tx =
         tid === this.cfg.net.usdc.tokenId
-          ? await rt.treasury.sendToken(tid, heir.accountId, Number(amt) / 1e6, `estate of ${label}`)
+          ? await rt.treasury.sendToken(tid, heir.accountId, Number(amt) / 1e6, `${ESTATE_MEMO}${label}`)
           : await transferToken(rt.client, rt.account, heir.accountId, tid, amt, `estate of ${label}`);
       estateTxs.push({ token: tid, amount: amt.toString(), tx });
     }

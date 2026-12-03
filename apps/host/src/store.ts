@@ -67,6 +67,7 @@ export class Store {
         hcs_tx TEXT
       );
       CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS spends (account TEXT NOT NULL, asset TEXT NOT NULL, amount REAL NOT NULL, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS decisions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         agent TEXT NOT NULL,
@@ -192,6 +193,21 @@ export class Store {
   epochs(): { n: number; at: string; report: unknown; hcsTx: string | null }[] {
     const rows = this.db.prepare(`SELECT * FROM epochs ORDER BY n`).all() as { n: number; at: string; report: string; hcs_tx: string | null }[];
     return rows.map((r) => ({ n: r.n, at: r.at, report: JSON.parse(r.report), hcsTx: r.hcs_tx }));
+  }
+
+  // ---- treasury spend log (survives restarts and runtime rebuilds) ------------
+  spendLog(account: string) {
+    return {
+      usedSince: (asset: string, since: number): number => {
+        const r = this.db
+          .prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM spends WHERE account = ? AND asset = ? AND at > ?`)
+          .get(account, asset, since) as { s: number };
+        return r.s;
+      },
+      add: (asset: string, amount: number, at: number): void => {
+        this.db.prepare(`INSERT INTO spends (account, asset, amount, at) VALUES (?, ?, ?, ?)`).run(account, asset, amount, at);
+      },
+    };
   }
 
   // ---- kv --------------------------------------------------------------------

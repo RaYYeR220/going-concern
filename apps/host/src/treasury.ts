@@ -23,12 +23,13 @@ export class TreasuryPolicy extends AbstractPolicy {
   readonly name = "Treasury Policy";
   readonly description = "Allowlisted recipients and a rolling 24h cap per asset; refuses what it cannot read";
   readonly relevantTools = [TRANSFER_HBAR_TOOL, TRANSFER_FUNGIBLE_TOKEN_TOOL];
-  private spent: { at: number; asset: string; amount: number }[] = [];
   readonly refusals: { at: string; tool: string; reason: string }[] = [];
 
   constructor(
     private readonly caps: Record<string, number>, // asset ("HBAR" or token id) → max per 24h, display units
     private readonly allowedRecipients: () => Set<string>,
+    /** spend history survives restarts: it lives in the host's store, not in this object */
+    private readonly spends: SpendLog = memorySpendLog(),
   ) {
     super();
   }
@@ -53,16 +54,33 @@ export class TreasuryPolicy extends AbstractPolicy {
       if (!allowed.has(to)) return refuse(`recipient ${to} is not on the allowlist`);
       total += amt;
     }
-    const dayAgo = Date.now() - 86_400_000;
-    this.spent = this.spent.filter((s) => s.at > dayAgo);
-    const used = this.spent.filter((s) => s.asset === asset).reduce((a, s) => a + s.amount, 0);
+    // an estate (the whole remaining balance, to the heir, when the breeder winds an agent down) is not
+    // a discretionary spend: it is exempt from the daily cap, but never from the allowlist above
+    const memo = (params.rawParams as { transactionMemo?: unknown }).transactionMemo;
+    if (typeof memo === "string" && memo.startsWith(ESTATE_MEMO)) return false;
+    const used = this.spends.usedSince(asset, Date.now() - 86_400_000);
     if (used + total > cap) return refuse(`${asset} 24h cap ${cap} would be exceeded (${used} used, ${total} asked)`);
-    this.spent.push({ at: Date.now(), asset, amount: total });
+    this.spends.add(asset, total, Date.now());
     return false;
   }
 }
 
 export class PolicyRefusal extends Error {}
+
+export const ESTATE_MEMO = "estate of ";
+
+export interface SpendLog {
+  usedSince(asset: string, since: number): number;
+  add(asset: string, amount: number, at: number): void;
+}
+
+export function memorySpendLog(): SpendLog {
+  const xs: { asset: string; amount: number; at: number }[] = [];
+  return {
+    usedSince: (asset, since) => xs.filter((x) => x.asset === asset && x.at > since).reduce((a, x) => a + x.amount, 0),
+    add: (asset, amount, at) => void xs.push({ asset, amount, at }),
+  };
+}
 
 export interface Treasury {
   api: HederaAgentAPI;
@@ -77,8 +95,9 @@ export function makeTreasury(opts: {
   booksTopic: string;
   caps: Record<string, number>;
   allowedRecipients: () => Set<string>;
+  spends?: SpendLog;
 }): Treasury {
-  const policy = new TreasuryPolicy(opts.caps, opts.allowedRecipients);
+  const policy = new TreasuryPolicy(opts.caps, opts.allowedRecipients, opts.spends);
   const context: Context = {
     accountId: opts.accountId,
     mode: AgentMode.AUTONOMOUS,

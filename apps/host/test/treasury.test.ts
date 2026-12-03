@@ -39,3 +39,11 @@ describe("TreasuryPolicy", () => {
     expect(p.check(TRANSFER_HBAR_TOOL, { transfers: [{ accountId: "0.0.100", amount: -5 }] })).toBe(true);
   });
 });
+
+describe("TreasuryPolicy estates", () => {
+  it("exempts an estate from the cap but never from the allowlist", () => {
+    const p = probe();
+    expect(p.check(TRANSFER_FUNGIBLE_TOKEN_TOOL, { tokenId: USDC, transfers: [{ accountId: "0.0.200", amount: 50 }], transactionMemo: "estate of g0-alder" })).toBe(false);
+    expect(p.check(TRANSFER_FUNGIBLE_TOKEN_TOOL, { tokenId: USDC, transfers: [{ accountId: "0.0.666", amount: 1 }], transactionMemo: "estate of g0-alder" })).toBe(true);
+  });
+});
