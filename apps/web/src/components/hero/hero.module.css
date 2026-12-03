@@ -1,0 +1,264 @@
+.hero {
+  position: relative;
+  height: max(740px, 100svh);
+  max-height: 1120px;
+  overflow: hidden;
+  isolation: isolate;
+  background: radial-gradient(48% 42% at 50% 50%, rgba(255, 255, 255, 0.38), transparent 70%), var(--ground);
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.overlay :global(.cf-hit) {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.overlay :global(.cf-hit:focus-visible) {
+  outline: 1px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.overlay :global(.cf-tag) {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 9px;
+  border-radius: var(--radius);
+  background: rgba(239, 237, 232, 0.92);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.4s var(--ease);
+}
+
+.overlay :global(.cf-tag.on) {
+  opacity: 1;
+}
+
+.overlay :global(.cf-tag b) {
+  font: 600 13px/1.3 var(--sans);
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.overlay :global(.cf-tag b.struck) {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.overlay :global(.cf-tag span),
+.overlay :global(.cf-tag i) {
+  font: 400 11px/1.35 var(--mono);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.overlay :global(.cf-tag-event span) {
+  color: var(--ink-2);
+}
+
+.overlay :global(.cf-sale) {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 3px 6px;
+  border-radius: var(--radius);
+  background: rgba(239, 237, 232, 0.88);
+  font: 500 11px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.3s var(--ease);
+}
+
+.overlay :global(.cf-sale.on) {
+  opacity: 1;
+}
+
+.overlay :global(.cf-sale.demo) {
+  color: var(--muted);
+}
+
+.copy {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: calc(50% + 10px);
+  transform: translate(-50%, -50%);
+  width: min(660px, calc(100% - 48px));
+  text-align: center;
+  pointer-events: none;
+}
+
+.copy a,
+.copy button,
+.copy [data-interactive] {
+  pointer-events: auto;
+}
+
+.bar {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: calc(var(--max) + var(--gutter) * 2);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+  pointer-events: none;
+}
+
+.caption {
+  font: 400 11.5px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.caption strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.right {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--pill);
+  font: 500 11.5px/1 var(--mono);
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: help;
+}
+
+.badge > span[aria-hidden] {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--ink);
+}
+
+.legend {
+  display: flex;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 400 11.5px/1 var(--mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend i {
+  width: 5px;
+  height: 5px;
+  display: inline-block;
+}
+
+.kHeld {
+  background: var(--ink);
+}
+
+.kIn {
+  background: var(--accent);
+}
+
+.kOut {
+  background: var(--cost);
+}
+
+@media (max-width: 1100px) {
+  .copy {
+    width: min(560px, calc(100% - 48px));
+  }
+}
+
+@media (max-width: 760px) {
+  .hero {
+    height: auto;
+    max-height: none;
+    padding-bottom: 600px;
+    background: var(--ground);
+  }
+
+  .copy {
+    position: relative;
+    left: auto;
+    top: auto;
+    transform: none;
+    width: auto;
+    margin: 0 auto;
+    padding: 108px var(--gutter) 0;
+  }
+
+  .bar {
+    height: auto;
+    bottom: 16px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .caption {
+    white-space: normal;
+  }
+
+  .legend {
+    gap: 14px;
+    font-size: 11px;
+  }
+
+  .right {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+  }
+}

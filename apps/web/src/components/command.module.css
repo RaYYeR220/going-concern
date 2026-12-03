@@ -1,0 +1,43 @@
+.box {
+  position: relative;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.pre {
+  margin: 0;
+  padding: 18px 92px 18px 20px;
+  overflow-x: auto;
+  font: 400 13px/1.75 var(--mono);
+  color: var(--ink);
+}
+
+.pre code {
+  display: block;
+  white-space: pre;
+}
+
+.prompt {
+  color: var(--faint);
+  margin-right: 12px;
+  user-select: none;
+}
+
+.copy {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--pill);
+  background: transparent;
+  font: 500 12px/1 var(--sans);
+  cursor: pointer;
+  transition: border-color 0.25s var(--ease);
+}
+
+.copy:hover {
+  border-color: var(--ink);
+}

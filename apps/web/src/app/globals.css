@@ -1,0 +1,265 @@
+:root {
+  --ground: #efede8;
+  --ground-2: #e8e5de;
+  --paper: #f6f5f1;
+  --ink: #1a1915;
+  --ink-2: #3d3a33;
+  --muted: #67635a;
+  --faint: #9a968b;
+  --line: rgba(26, 25, 21, 0.1);
+  --line-2: rgba(26, 25, 21, 0.18);
+  --accent: #23885a;
+  --accent-ink: #1b6e48;
+  --accent-soft: rgba(35, 136, 90, 0.1);
+  --cost: #a19d92;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --radius: 2px;
+  --pill: 999px;
+  --max: 1240px;
+  --gutter: 40px;
+  --sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: var(--font-mono), ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 16px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: rgba(35, 136, 90, 0.18);
+}
+
+:focus-visible {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.wrap {
+  max-width: calc(var(--max) + var(--gutter) * 2);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* buttons: pills, one solid, one hairline */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 22px;
+  border-radius: var(--pill);
+  border: 1px solid var(--ink);
+  font: 500 15px/1 var(--sans);
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.35s var(--ease), color 0.35s var(--ease), border-color 0.35s var(--ease);
+}
+
+.btn-solid {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.btn-solid:hover {
+  background: #34312b;
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: var(--line-2);
+}
+
+.btn-ghost:hover {
+  border-color: var(--ink);
+}
+
+.btn-small {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.btn[disabled],
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn .arrow {
+  transition: transform 0.35s var(--ease);
+}
+
+.btn:hover .arrow {
+  transform: translateX(3px);
+}
+
+/* text links with a hairline underline */
+.link {
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.25s var(--ease);
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* small status chips */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--pill);
+  border: 1px solid var(--line-2);
+  font: 500 11.5px/1 var(--mono);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.chip-accent {
+  border-color: rgba(35, 136, 90, 0.35);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+.chip-muted {
+  color: var(--muted);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+/* load entrance and reveal, with a failsafe so nothing stays hidden */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.enter {
+  animation: rise 0.8s var(--ease) both;
+}
+
+.enter-2 {
+  animation: rise 0.8s var(--ease) 0.12s both;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 0.8s var(--ease), transform 0.8s var(--ease);
+  animation: reveal-failsafe 0.01s 2.5s forwards;
+}
+
+.reveal.on {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes reveal-failsafe {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --gutter: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .reveal,
+  .enter,
+  .enter-2 {
+    opacity: 1;
+    transform: none;
+  }
+}

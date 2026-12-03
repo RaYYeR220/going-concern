@@ -1,0 +1,270 @@
+.h1 {
+  font: 500 clamp(54px, 6.9vw, 118px) / 0.94 var(--sans);
+  letter-spacing: -0.052em;
+  text-wrap: balance;
+  margin: 0 auto;
+  max-width: 7.6em;
+}
+
+.sub {
+  margin: 28px auto 0;
+  max-width: 35em;
+  font-size: 17.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.ctas {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 30px;
+}
+
+.proof {
+  margin: 24px auto 0;
+  max-width: 40em;
+  font: 400 12px/1.7 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.proof b {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.sampleTag {
+  display: inline-block;
+  padding: 0 7px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--pill);
+  color: var(--ink);
+}
+
+.h2 {
+  font: 500 clamp(28px, 2.6vw, 38px) / 1.1 var(--sans);
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.how {
+  padding-top: 120px;
+  padding-bottom: 40px;
+}
+
+.how .h2 {
+  max-width: 15em;
+}
+
+.verbs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 48px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.verbs li {
+  padding: 28px 36px 8px 0;
+}
+
+.verbs li + li {
+  padding-left: 36px;
+  border-left: 1px solid var(--line);
+}
+
+.verbs h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 22px/1.2 var(--sans);
+  letter-spacing: -0.025em;
+}
+
+.verbs h3 i {
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+}
+
+.verbs p {
+  margin-top: 12px;
+  max-width: 30em;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.now {
+  padding-top: 112px;
+}
+
+.nowHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.nowMeta {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.note {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.note b {
+  font-weight: 500;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 36px 0 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.stats > div {
+  padding: 24px 24px 26px 0;
+}
+
+.stats > div + div {
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.stats dt {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.stats dd {
+  margin: 10px 0 0;
+  font: 500 clamp(30px, 2.8vw, 42px) / 1 var(--sans);
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats p {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.zero {
+  color: var(--accent-ink);
+}
+
+.verify {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 56px;
+  align-items: start;
+  padding-top: 112px;
+  padding-bottom: 96px;
+}
+
+.lede {
+  margin-top: 16px;
+  max-width: 32em;
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.more {
+  display: inline-block;
+  margin-top: 18px;
+  font-size: 14.5px;
+}
+
+@media (max-width: 1000px) {
+  .stats {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .stats > div:nth-child(4) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .stats > div:nth-child(n + 4) {
+    border-top: 1px solid var(--line);
+  }
+
+  .verify {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+}
+
+@media (max-width: 760px) {
+  .sub {
+    font-size: 16px;
+    margin-top: 22px;
+  }
+
+  .ctas {
+    flex-wrap: wrap;
+  }
+
+  .ctas :global(.btn) {
+    flex: 1 1 auto;
+  }
+
+  .proof {
+    font-size: 11.5px;
+  }
+
+  .how {
+    padding-top: 80px;
+  }
+
+  .verbs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .verbs li,
+  .verbs li + li {
+    padding: 22px 0 18px;
+    border-left: 0;
+  }
+
+  .verbs li + li {
+    border-top: 1px solid var(--line);
+  }
+
+  .now,
+  .verify {
+    padding-top: 80px;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .stats > div,
+  .stats > div + div {
+    padding: 18px 12px 20px 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .stats > div:nth-child(-n + 2) {
+    border-top: 0;
+  }
+
+  .stats > div:nth-child(even) {
+    padding-left: 16px;
+    border-left: 1px solid var(--line);
+  }
+}

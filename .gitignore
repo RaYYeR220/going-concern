@@ -31,3 +31,5 @@ ui-prototypes/
 mockups/
 design-ref/
 variants/
+*.tsbuildinfo
+next-env.d.ts
