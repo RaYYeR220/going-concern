@@ -61,9 +61,16 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
         equityMicros: a.status === "alive" ? await equityOf(a.label) : null,
       })),
     );
+    const topups = JSON.parse(fleet.store.get("topups") ?? "null") as { count: number; micros: string; checkedAt: string } | null;
     return c.json({
       network: fleet.cfg.net.caip2,
       fleetTopic,
+      ensParent: `${fleet.cfg.ENS_PARENT}.eth`,
+      genesisSeedMicros: fleet.store.get("genesis-seed-micros"),
+      // "never topped up", as of the last audit: the same check the public verifier runs
+      toppedUpMicros: topups?.micros ?? null,
+      topUpCount: topups?.count ?? null,
+      topUpCheckedAt: topups?.checkedAt ?? null,
       genesisAt: fleet.store.get("genesis-at"),
       epochHours: fleet.cfg.EPOCH_HOURS,
       lastEpochAt: fleet.store.get("last-epoch-at"),
@@ -76,6 +83,8 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
     if (!a) return c.json({ error: "unknown agent" }, 404);
     return c.json({
       ...a,
+      equityMicros: a.status === "alive" ? await equityOf(a.label) : null,
+      seedMicros: fleet.store.get(`seed-micros:${a.label}`),
       genomeSummary: describeGenome(a.genome),
       entries: fleet.store.entries(a.label).map((e) => ({ ...e, hashscan: e.entry.chain.startsWith("hedera") && e.entry.txRef.includes("@") ? hashscanTx(fleet.cfg.net, e.entry.txRef) : null })),
       decisions: fleet.store.decisions(a.label, 100),

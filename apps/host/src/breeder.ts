@@ -9,7 +9,7 @@ import {
   type Client,
 } from "@hiero-ledger/sdk";
 import type { Genome, MerchantGenome } from "@going-concern/core";
-import { microsToTinybar, rebuildBooks, tinybarToMicros, type Books } from "@going-concern/audit";
+import { SAUCERSWAP_V2, findTopUps, microsToTinybar, readFleet, rebuildBooks, tinybarToMicros, toMirrorTxId, type Books } from "@going-concern/audit";
 import type { BaseMoney } from "./base.js";
 import { fitAnnouncement } from "./books.js";
 import { classifyPayer, registerBuilderAccount } from "./counterparties.js";
@@ -243,6 +243,8 @@ export class Breeder {
       await rt.ledger.note("ens-spawn-failed", { rationale: publicError(e, 300) }).catch(() => undefined);
     }
 
+    this.fleet.store.set(`seed-micros:${label}`, seedUsd.toString());
+    if (!parent) this.fleet.store.set("genesis-seed-micros", (BigInt(this.fleet.store.get("genesis-seed-micros") ?? "0") + seedUsd).toString());
     const born = this.fleet.store.getAgent(label)!;
     await this.announce("birth", {
       label,
@@ -474,6 +476,7 @@ export class Breeder {
     const startedAt = new Date().toISOString();
     const since = this.fleet.store.get("last-epoch-at") ?? this.fleet.store.get("genesis-at") ?? new Date(0).toISOString();
     const actions: { kind: string; label: string; why: string }[] = [];
+    let noBirth: string | null = null;
     const failures: { step: string; label: string; error: string }[] = [];
     const standings: AgentStanding[] = [];
     try {
@@ -533,11 +536,14 @@ export class Breeder {
         .filter((s) => !s.uncertain && s.lifetime.operatingProfit > 0n && s.epoch.operatingProfit > 0n)
         .filter((s) => this.fleet.store.get(`last-birth-epoch:${s.label}`) !== String(n - 1))
         .sort((a, b) => cmp(b.epoch.operatingProfit, a.epoch.operatingProfit) || cmp(b.lifetime.operatingProfit, a.lifetime.operatingProfit));
+      if (!parents.length) noBirth = living.some((s) => s.epoch.operatingProfit > 0n) ? "the agents that earned this epoch are still at a loss over their lifetime, or resting after a birth" : "no agent earned more than it cost this epoch";
+      else if (living.length >= this.cfg.MAX_ALIVE) noBirth = `the fleet is full (${this.cfg.MAX_ALIVE} alive)`;
       if (parents.length && living.length < this.cfg.MAX_ALIVE) {
         const p = parents[0]!;
         const prt = this.fleet.runtime(p.label)!;
         try {
           const seed = await this.childSeed(prt, p);
+          if (!seed) noBirth = `${p.label} earned most this epoch, but its surplus after reserve cannot fund a viable child`;
           if (seed) {
             this.fleet.store.set(`last-birth-epoch:${p.label}`, String(n)); // before any money moves
             const child = await this.birth({
@@ -552,6 +558,26 @@ export class Breeder {
         } catch (e) {
           failures.push({ step: "birth", label: p.label, error: publicError(e, 120) });
         }
+      }
+
+      // 3b. "never topped up", checked the same way the public verifier does it
+      try {
+        const history = await readFleet(this.fleet.mirror, this.fleetTopic);
+        const booked = new Set<string>();
+        for (const row of this.fleet.store.listAgents()) {
+          if (!row.booksTopic) continue;
+          const b = await rebuildBooks(this.fleet.mirror, {
+            agent: row.label, accountId: row.accountId, evm: row.evm, topicId: row.booksTopic, baseRpc: this.cfg.BASE_RPC,
+            usdcTokenId: this.cfg.net.usdc.tokenId, classify: (x: string) => classifyPayer(this.fleet, x),
+          });
+          for (const e of b.entries) if (e.entry.kind === "revenue" && e.verdict === "verified" && (e.chainClass === "external" || e.chainClass === "demo")) booked.add(toMirrorTxId(e.entry.txRef));
+        }
+        const tops = await findTopUps(this.fleet.mirror, history, booked, new Set([this.cfg.HEDERA_NETWORK === "mainnet" ? "0.0.10571514" : "0.0.7162784"]), new Set(SAUCERSWAP_V2[this.cfg.HEDERA_NETWORK]), this.cfg.net.usdc.tokenId);
+        let micros = 0n;
+        for (const t of tops) micros += t.asset === "HBAR" ? await tinybarToMicros(BigInt(t.amount)) : BigInt(t.amount);
+        this.fleet.store.set("topups", JSON.stringify({ count: tops.length, micros: micros.toString(), checkedAt: new Date().toISOString(), txs: tops.slice(0, 10).map((t) => t.tx) }));
+      } catch (e) {
+        failures.push({ step: "top-up-check", label: "fleet", error: publicError(e, 120) });
       }
 
       // 4. within-life adaptation: every surviving merchant reviews its price (and pays for the thought)
@@ -569,6 +595,7 @@ export class Breeder {
         at: startedAt,
         standings: standings.map(serialize),
         actions,
+        noBirth: actions.some((a) => a.kind === "birth") ? null : noBirth,
         failures,
         alive: this.fleet.alive().map((a) => a.label),
       };
@@ -576,6 +603,7 @@ export class Breeder {
         epoch: n,
         since,
         actions,
+        noBirth: report.noBirth,
         alive: report.alive,
         failures: failures.length,
         standings: report.standings.map(compact),
