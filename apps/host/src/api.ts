@@ -41,7 +41,8 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
   const auditMemo = memo<unknown>(120_000);
 
   app.get("/api/fleet", async (c) => {
-    const all = fleet.store.listAgents();
+    // an agent whose account was never created (stillborn) never existed on chain: not listed
+    const all = fleet.store.listAgents().filter((a) => a.accountId);
     const agents = await Promise.all(
       all.map(async (a) => ({
         label: a.label,

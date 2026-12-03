@@ -12,7 +12,7 @@
  *    revenue nor a transfer between fleet accounts ("never topped up")
  * Exit code 1 if any claim fails to verify or a top-up is found.
  */
-import { Mirror, SAUCERSWAP_V2, classifierFor, findTopUps, readFleet, rebuildBooks, toMirrorTxId, type Books } from "@going-concern/audit";
+import { Mirror, SAUCERSWAP_V2, classifierFor, findTopUps, payerProvenance, readFleet, rebuildBooks, toMirrorTxId, type Books } from "@going-concern/audit";
 
 const args = new Map<string, string>();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i]!.replace(/^--/, ""), process.argv[i + 1] ?? "");
@@ -80,6 +80,16 @@ const total = rows.reduce(
   { rev: 0n, cost: 0n, op: 0n },
 );
 const payers = new Set(rows.flatMap(({ b }) => b.externalPayers));
+// provenance: an outside payer whose money came from the fleet or the builder is not an outside payer
+const controlled = new Set([history.breeder, ...history.builderAccounts, ...history.demoAccounts, ...history.members.map((m) => m.account)]);
+if (payers.size) console.log("\noutside payers and where their money came from:");
+for (const p of payers) {
+  if (!/^\d+\.\d+\.\d+$/.test(p)) continue;
+  const pr = await payerProvenance(mirror, p, controlled).catch(() => null);
+  if (!pr) continue;
+  console.log(`    ${pr.builderFunded ? "✗" : "·"} ${p} funded by ${pr.fundedBy.join(", ") || "unknown"}${pr.builderFunded ? "  ← funded by the fleet or the builder" : ""}`);
+  if (pr.builderFunded) failures++;
+}
 console.log(`\nfleet: external revenue ${usd(total.rev)} from ${payers.size} payers · costs ${usd(total.cost)} · operating ${usd(total.op)}`);
 console.log(failures === 0 ? "\nOK: every claim verified on chain, no top-ups." : `\nFAIL: ${failures} problem(s).`);
 process.exit(failures === 0 ? 0 : 1);

@@ -161,3 +161,23 @@ export function classifierFor(history: FleetHistory): (payer: string) => "extern
   const demo = new Set(history.demoAccounts);
   return (payer) => (demo.has(payer) ? "demo" : builder.has(payer) || fleet.has(payer) || fleet.has(payer.toLowerCase()) ? "internal" : "external");
 }
+
+/**
+ * Where did a payer's money come from? The first transactions that credited the
+ * account. A "customer" funded by the fleet's own wallets is not a customer.
+ */
+export async function payerProvenance(mirror: Mirror, payer: string, controlled: Set<string>): Promise<{ payer: string; fundedBy: string[]; builderFunded: boolean }> {
+  const r: { transactions: MirrorTx[] } = await mirror.get(`/api/v1/transactions?account.id=${payer}&order=asc&limit=25`);
+  const funders = new Set<string>();
+  for (const tx of r.transactions) {
+    if (tx.result !== "SUCCESS") continue;
+    const credited = tx.transfers.some((t) => t.account === payer && t.amount > 0) || (tx.token_transfers ?? []).some((t) => t.account === payer && t.amount > 0);
+    if (!credited) continue;
+    for (const t of [...tx.transfers, ...(tx.token_transfers ?? [])]) {
+      if (t.amount < 0 && t.account !== payer && Number(t.account.split(".")[2]) > 1000) funders.add(t.account);
+    }
+    if (funders.size >= 3) break;
+  }
+  const fundedBy = [...funders];
+  return { payer, fundedBy, builderFunded: fundedBy.some((f) => controlled.has(f)) };
+}
