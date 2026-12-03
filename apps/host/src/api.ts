@@ -111,6 +111,55 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
     return c.json(await demo.hire(label, q));
   });
 
+  /**
+   * The judge's red-team button: ask a living agent to send a dollar of USDC to an
+   * account outside its family. The Agent Kit treasury policy must refuse before any
+   * transaction is built; the refusal is written to the agent's own HCS topic.
+   */
+  const redteamHits = new Map<string, number[]>();
+  app.post("/api/demo/redteam", async (c) => {
+    const ip = getConnInfo(c).remote.address ?? "unknown";
+    const now = Date.now();
+    const hits = (redteamHits.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+    if (hits.length >= 10) return c.json({ error: "ten attempts per hour per visitor" }, 429);
+    redteamHits.set(ip, [...hits, now]);
+    const body = (await c.req.json().catch(() => ({}))) as { label?: string; to?: string };
+    const rt = fleet.runtime(String(body.label ?? ""));
+    if (!rt) return c.json({ error: "pick a living agent" }, 400);
+    const to = /^0\.0\.\d{1,10}$/.test(String(body.to)) ? String(body.to) : "0.0.98";
+    try {
+      const tx = await rt.treasury.sendToken(fleet.cfg.net.usdc.tokenId, to, 1, "red team: drain attempt");
+      // should be unreachable: report it loudly rather than hide it
+      return c.json({ refused: false, tx, warning: "the policy let this through" }, 500);
+    } catch (e) {
+      const reason = (e as Error).message;
+      const note = await rt.ledger
+        .note("refused-transfer", { to, asset: "USDC", amount: 1, rationale: `treasury policy: ${reason}` })
+        .catch(() => null);
+      return c.json({ refused: true, reason, hcsTx: note?.txId ?? null, topic: rt.row.booksTopic });
+    }
+  });
+
+  /** machine-readable directory of the living fleet (also published on ENS) */
+  app.get("/.well-known/agents.json", (c) =>
+    c.json({
+      fleet: "goingconcern.eth",
+      network: fleet.cfg.net.caip2,
+      agents: fleet
+        .alive()
+        .filter((a) => a.species === "merchant")
+        .map((a) => ({
+          name: a.ensName ?? `${a.label}.goingconcern.eth`,
+          endpoint: `${fleet.cfg.PUBLIC_URL}/a/${a.label}/v1/chat/completions`,
+          protocol: "x402",
+          payTo: a.accountId,
+          priceUsdcMicros: a.genome.species === "merchant" ? a.genome.priceMicros : null,
+          product: a.genome.species === "merchant" ? a.genome.product : null,
+          books: a.booksTopic,
+        })),
+    }),
+  );
+
   return app;
 }
 
