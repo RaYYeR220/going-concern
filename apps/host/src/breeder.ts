@@ -7,7 +7,7 @@ import {
   TokenId,
 } from "@hiero-ledger/sdk";
 import type { Genome, MerchantGenome } from "@going-concern/core";
-import { rebuildBooks, type Books } from "./accounts.js";
+import { rebuildBooks, type Books } from "@going-concern/audit";
 import type { BaseMoney } from "./base.js";
 import type { AgentRuntime, Fleet } from "./fleet.js";
 import { describeGenome, GENESIS, mutate, nextLabel, BOUNDS } from "./genetics.js";
@@ -21,7 +21,7 @@ import {
   transferToken,
   type KeyedAccount,
 } from "./hedera.js";
-import { microsToTinybar, tinybarToMicros } from "./prices.js";
+import { microsToTinybar, tinybarToMicros } from "@going-concern/audit";
 import type { AgentRow } from "./store.js";
 import { clamp, think } from "./think.js";
 import { registerBuilderAccount } from "./counterparties.js";
@@ -187,6 +187,7 @@ export class Breeder {
         genome,
         genomeSummary: describeGenome(genome),
         account: created.accountId,
+        evm,
         books: topic.topicId,
         seedUsdMicros: seedUsd.toString(),
         reason: opts.reason,

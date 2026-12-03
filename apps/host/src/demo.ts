@@ -18,6 +18,7 @@ export class DemoBuyer {
     private readonly cfg: Config,
     private readonly accountId: string,
     private readonly keyHex: string,
+    private readonly demoSecret: string,
     private readonly maxPerHour = 30,
   ) {}
 
@@ -47,7 +48,7 @@ export class DemoBuyer {
     const paid = wrapFetchWithPayment(fetch, client);
     const res = await paid(`${this.cfg.PUBLIC_URL}/a/${label}/v1/chat/completions`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-gc-demo": this.demoSecret },
       body: JSON.stringify({ messages: [{ role: "user", content: question.slice(0, 1000) }], max_tokens: 300 }),
     });
     const header = res.headers.get("PAYMENT-RESPONSE") ?? res.headers.get("X-PAYMENT-RESPONSE");

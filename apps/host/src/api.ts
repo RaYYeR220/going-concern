@@ -5,7 +5,7 @@ import type { DemoBuyer } from "./demo.js";
 import type { Fleet } from "./fleet.js";
 import { describeGenome } from "./genetics.js";
 import { hashscanTx } from "./hedera.js";
-import { rebuildBooks } from "./accounts.js";
+import { rebuildBooks } from "@going-concern/audit";
 
 /** Read-only public API for the web app and for anyone auditing the fleet. */
 export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null, fleetTopic: string): Hono {
@@ -66,9 +66,12 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
   });
 
   /** the books rebuilt from public chain data only, entry by entry with a verdict */
+  const auditCache = new Map<string, { at: number; body: unknown }>();
   app.get("/api/agents/:label/audit", async (c) => {
     const a = fleet.store.getAgent(c.req.param("label"));
     if (!a) return c.json({ error: "unknown agent" }, 404);
+    const hit = auditCache.get(a.label);
+    if (hit && Date.now() - hit.at < 120_000) return c.json(hit.body);
     const b = await rebuildBooks(fleet.mirror, {
       agent: a.label,
       accountId: a.accountId,
@@ -76,7 +79,9 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
       topicId: a.booksTopic,
       baseRpc: fleet.cfg.BASE_RPC,
     });
-    return c.json(JSON.parse(JSON.stringify(b, (_k, v) => (typeof v === "bigint" ? v.toString() : v))));
+    const body = JSON.parse(JSON.stringify(b, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
+    auditCache.set(a.label, { at: Date.now(), body });
+    return c.json(body);
   });
 
   app.get("/api/epochs", (c) => c.json(fleet.store.epochs()));
@@ -87,8 +92,14 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
     return c.json(msgs.slice(-100).map((m) => ({ seq: m.seq, at: m.at, body: safeJson(m.message) })));
   });
 
+  const perIp = new Map<string, number[]>();
   app.post("/api/demo/hire", async (c) => {
     if (!demo) return c.json({ error: "demo buyer not configured" }, 503);
+    const ip = c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    const now = Date.now();
+    const hits = (perIp.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+    if (hits.length >= 6) return c.json({ error: "six demo calls per hour per visitor; the agents are real and so are their costs" }, 429);
+    perIp.set(ip, [...hits, now]);
     const body = (await c.req.json().catch(() => ({}))) as { label?: string; question?: string };
     const label = String(body.label ?? "");
     const row = fleet.store.getAgent(label);

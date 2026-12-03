@@ -51,19 +51,7 @@ export function encodeEntry(e: BookEntry): string {
   return msg;
 }
 
-export type TopicMessage =
-  | ({ t: "entry" } & BookEntry)
-  | { t: "decision"; v: 1; agent: string; kind: string; at: string; [k: string]: unknown }
-  | { t: string; [k: string]: unknown };
-
-export function decodeMessage(raw: string): TopicMessage | null {
-  try {
-    const m = JSON.parse(raw) as TopicMessage;
-    return typeof m === "object" && m && typeof m.t === "string" ? m : null;
-  } catch {
-    return null;
-  }
-}
+export { decodeMessage, type TopicMessage } from "@going-concern/audit";
 
 /** Keep a decision inside one HCS chunk by shortening its free-text rationale, never by cutting JSON. */
 export function fitDecision(payload: Record<string, unknown>, maxBytes = 1000): string {

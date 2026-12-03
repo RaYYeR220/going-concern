@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import type { MerchantGenome } from "@going-concern/core";
 import type { Fleet } from "./fleet.js";
-import { microsToTinybar, tinybarToMicros } from "./prices.js";
+import { microsToTinybar, tinybarToMicros } from "@going-concern/audit";
 import { UpstreamRefused, type ChatMessage } from "./upstream.js";
 import { liveDefiContext } from "./products.js";
 import { classifyPayer } from "./counterparties.js";
@@ -54,6 +55,18 @@ export function merchantRoutes(fleet: Fleet): Hono {
   const labelOf = (path: string): string => path.split("/")[2] ?? "";
 
   const app = new Hono();
+  // replay guard: a signed payment can buy exactly one answer, even while its settlement is still in flight
+  const seen = new Map<string, number>();
+  app.use("/a/:label/v1/chat/completions", async (c, next) => {
+    const sig = c.req.header("PAYMENT-SIGNATURE") ?? c.req.header("X-PAYMENT");
+    if (!sig) return next();
+    const now = Date.now();
+    for (const [k, t] of seen) if (now - t > 15 * 60_000) seen.delete(k);
+    const h = createHash("sha256").update(sig).digest("hex");
+    if (seen.has(h)) return c.json({ error: "this payment was already used" }, 409);
+    seen.set(h, now);
+    return next();
+  });
   app.use(
     paymentMiddleware(
       {
@@ -99,7 +112,10 @@ export function merchantRoutes(fleet: Fleet): Hono {
     const body = (await c.req.json().catch(() => null)) as { messages?: ChatMessage[]; max_tokens?: number } | null;
     const messages = sanitize(body?.messages);
     if (!messages) return c.json({ error: "messages must be a non-empty array of {role, content}" }, 400);
-    const maxTokens = Math.min(Math.max(1, Number(body?.max_tokens ?? g.maxTokens)), g.maxTokens);
+    const asked = Number(body?.max_tokens);
+    const maxTokens = Number.isFinite(asked) ? Math.min(Math.max(1, Math.floor(asked)), g.maxTokens) : g.maxTokens;
+    // the judge button pays from a builder wallet; its upstream cost is kept out of the agent's operating result, like its revenue
+    const isDemo = c.req.header("x-gc-demo") === fleet.demoSecret;
 
     const system = await systemPrompt(label, g);
     try {
@@ -107,7 +123,7 @@ export function merchantRoutes(fleet: Fleet): Hono {
       await rt.ledger.write(
         fleet.entry(rt, {
           kind: "cost",
-          category: "upstream-inference",
+          category: isDemo ? "upstream-inference-demo" : "upstream-inference",
           amount: out.paidMicros.toString(),
           asset: { kind: "erc20", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, symbol: "USDC" },
           chain: "eip155:8453",

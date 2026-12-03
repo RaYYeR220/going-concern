@@ -20,6 +20,7 @@
     "@x402/hono": "2.33.0",
     "hono": "^4.13.23",
     "viem": "^2.58.8",
-    "zod": "^4.6.6"
+    "zod": "^4.6.6",
+    "@going-concern/audit": "workspace:*"
   }
 }

@@ -48,7 +48,7 @@ export async function boot(ports: { naming: NamingPort; maker: MakerPort }, env 
     const did = await fleet.mirror.accountForEvm(evmAddressOf(dk));
     if (did) {
       registerBuilderAccount(fleet, did, "demo");
-      demo = new DemoBuyer(cfg, did, env.DEMO_BUYER_KEY);
+      demo = new DemoBuyer(cfg, did, env.DEMO_BUYER_KEY, fleet.demoSecret);
     }
   }
   return { cfg, store, fleet, breeder, breederAccount, fleetTopic, demo, baseMoney };

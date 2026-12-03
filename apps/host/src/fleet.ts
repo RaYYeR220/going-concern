@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Client, PrivateKey } from "@hiero-ledger/sdk";
 import type { BookEntry, MerchantGenome } from "@going-concern/core";
 import { Ledger } from "./books.js";
@@ -22,6 +23,8 @@ export const MAX_UPSTREAM_PER_CALL_MICROS = 20_000n; // $0.02
 
 export class Fleet {
   readonly mirror: Mirror;
+  /** shared only between the demo buyer and the merchant route, in-process */
+  readonly demoSecret = randomBytes(24).toString("hex");
   private live = new Map<string, AgentRuntime>();
 
   constructor(

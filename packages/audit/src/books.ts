@@ -1,13 +1,16 @@
 import { createPublicClient, http, parseAbiItem, decodeEventLog, type Hex, type TransactionReceipt } from "viem";
 import { base } from "viem/chains";
 import type { BookEntry } from "@going-concern/core";
-import { decodeMessage } from "./books.js";
-import type { Mirror, MirrorTx } from "./hedera.js";
-import { toMirrorTxId } from "./hedera.js";
+import { decodeMessage } from "./messages.js";
+import { toMirrorTxId, type Mirror, type MirrorTx } from "./mirror.js";
 import { tinybarToMicros } from "./prices.js";
 
 const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+
+export interface BaseReader {
+  getTransactionReceipt: (a: { hash: Hex }) => Promise<TransactionReceipt>;
+}
 
 export type Verdict = "verified" | "mismatch" | "missing" | "unverifiable";
 
@@ -27,6 +30,8 @@ export interface Books {
   revenueExternal: bigint;
   revenueDemo: bigint;
   vendorCosts: bigint;
+  /** upstream cost of answering builder-funded demo calls: kept out of the operating result, like demo revenue */
+  demoCosts: bigint;
   /** every fee the agent's account paid on Hedera, read from the mirror node, not from its own reports */
   networkFeesTinybar: bigint;
   networkFees: bigint;
@@ -42,10 +47,20 @@ export interface Books {
  */
 export async function rebuildBooks(
   mirror: Mirror,
-  opts: { agent: string; accountId: string; evm: string; topicId: string; baseRpc: string; since?: string; until?: string },
+  opts: {
+    agent: string;
+    accountId: string;
+    evm: string;
+    topicId: string;
+    baseRpc: string;
+    since?: string;
+    until?: string;
+    /** injectable for tests; defaults to a public Base client */
+    baseClient?: BaseReader;
+  },
 ): Promise<Books> {
   const msgs = await mirror.topicMessages(opts.topicId);
-  const baseClient = createPublicClient({ chain: base, transport: http(opts.baseRpc) });
+  const baseClient: BaseReader = opts.baseClient ?? createPublicClient({ chain: base, transport: http(opts.baseRpc) });
   const inWindow = (ts: string) =>
     (!opts.since || ts >= opts.since) && (!opts.until || ts < opts.until);
 
@@ -67,6 +82,9 @@ export async function rebuildBooks(
   let revenueExternal = 0n;
   let revenueDemo = 0n;
   let vendorCosts = 0n;
+  let demoCosts = 0n;
+  let demoSales = 0;
+  let demoCostCount = 0;
   let unverified = 0;
   const payers = new Set<string>();
   for (const c of entries) {
@@ -79,10 +97,21 @@ export async function rebuildBooks(
     if (c.entry.kind === "revenue" && c.entry.counterpartyClass === "external") {
       revenueExternal += usd;
       payers.add(c.entry.counterparty);
-    } else if (c.entry.kind === "revenue" && c.entry.counterpartyClass === "demo") revenueDemo += usd;
-    else if (c.entry.kind === "cost" && c.entry.counterpartyClass === "vendor") vendorCosts += usd;
+    } else if (c.entry.kind === "revenue" && c.entry.counterpartyClass === "demo") {
+      revenueDemo += usd;
+      demoSales++;
+    } else if (c.entry.kind === "cost" && c.entry.category.endsWith("-demo")) {
+      demoCosts += usd;
+      demoCostCount++;
+    } else if (c.entry.kind === "cost" && c.entry.counterpartyClass === "vendor") vendorCosts += usd;
   }
 
+  // a demo cost must be matched by a demo sale; any excess is treated as an ordinary cost
+  if (demoCostCount > demoSales && demoCostCount > 0) {
+    const excess = (demoCosts * BigInt(demoCostCount - demoSales)) / BigInt(demoCostCount);
+    demoCosts -= excess;
+    vendorCosts += excess;
+  }
   const networkFeesTinybar = await feesPaidBy(mirror, opts.accountId, opts.since, opts.until);
   const networkFees = await tinybarToMicros(networkFeesTinybar);
   return {
@@ -92,6 +121,7 @@ export async function rebuildBooks(
     revenueExternal,
     revenueDemo,
     vendorCosts,
+    demoCosts,
     networkFeesTinybar,
     networkFees,
     operatingProfit: revenueExternal - vendorCosts - networkFees,
@@ -102,7 +132,7 @@ export async function rebuildBooks(
 
 async function checkEntry(
   mirror: Mirror,
-  baseClient: { getTransactionReceipt: (a: { hash: Hex }) => Promise<TransactionReceipt> },
+  baseClient: BaseReader,
   opts: { accountId: string; evm: string },
   e: BookEntry,
 ): Promise<{ verdict: Verdict; why?: string }> {

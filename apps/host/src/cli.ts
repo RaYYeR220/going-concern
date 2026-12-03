@@ -1,5 +1,5 @@
 import { describeGenome } from "./genetics.js";
-import { microsToTinybar } from "./prices.js";
+import { microsToTinybar } from "@going-concern/audit";
 import { boot, offlinePorts } from "./runtime.js";
 import { loadPorts } from "./ports.js";
 import type { Seed } from "./breeder.js";
