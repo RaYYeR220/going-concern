@@ -1,3 +1,4 @@
+import { publicError } from "./errors.js";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { getConnInfo } from "@hono/node-server/conninfo";
@@ -135,7 +136,7 @@ export function apiRoutes(fleet: Fleet, breeder: Breeder, demo: DemoBuyer | null
       // should be unreachable: report it loudly rather than hide it
       return c.json({ refused: false, tx, warning: "the policy let this through" }, 500);
     } catch (e) {
-      const reason = (e as Error).message;
+      const reason = publicError(e);
       const note = await rt.ledger
         .note("refused-transfer", { to, asset: "USDC", amount: 1, rationale: `treasury policy: ${reason}` })
         .catch(() => null);

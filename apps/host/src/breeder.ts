@@ -1,3 +1,4 @@
+import { publicError } from "./errors.js";
 import {
   AccountBalanceQuery,
   AccountDeleteTransaction,
@@ -187,7 +188,7 @@ export class Breeder {
         const ens = await this.naming.spawn(row, `${this.cfg.PUBLIC_URL}/a/${label}/v1/chat/completions`);
         this.fleet.store.setEnsName(label, ens.name);
       } catch (e) {
-        await rt.ledger.note("ens-spawn-failed", { rationale: (e as Error).message.slice(0, 300) });
+        await rt.ledger.note("ens-spawn-failed", { rationale: publicError(e, 300) });
       }
 
       await this.announce("birth", {
@@ -273,7 +274,7 @@ export class Breeder {
     try {
       ensTxs = (await this.naming.prune(label)).txs;
     } catch (e) {
-      ensTxs = [`prune failed: ${(e as Error).message.slice(0, 120)}`];
+      ensTxs = [`prune failed: ${publicError(e, 120)}`];
     }
 
     this.fleet.store.markDead(label, cause, new Date().toISOString());

@@ -1,3 +1,4 @@
+import { publicError } from "./errors.js";
 import { createPublicClient, createWalletClient, http, parseEther, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
@@ -120,7 +121,7 @@ export function ensNaming(cfg: Config, store: Store, opts: { ethRpc: string; par
           txs.push(...reg.txs.map((t) => t.hash as string), link.tx.hash);
           store.set(`erc8004:${row.label}`, reg.agentId.toString());
         } catch (e) {
-          store.addDecision(row.label, "erc8004-failed", { error: (e as Error).message.slice(0, 200) }, null);
+          store.addDecision(row.label, "erc8004-failed", { error: publicError(e) }, null);
         }
       }
 

@@ -1,3 +1,4 @@
+import { publicError } from "./errors.js";
 import { Hono } from "hono";
 import { Transaction } from "@hiero-ledger/sdk";
 import { HTTPFacilitatorClient } from "@x402/core/server";
@@ -162,7 +163,7 @@ export function merchantRoutes(fleet: Fleet): Hono {
     } catch (e) {
       // no answer, no charge: a non-2xx response means the payment is never settled
       const reason = e instanceof UpstreamRefused ? "upstream payment refused by the agent's spend policy" : "upstream failed";
-      await rt.ledger.note("upstream-failure", { reason, detail: (e as Error).message.slice(0, 200) }).catch(() => undefined);
+      await rt.ledger.note("upstream-failure", { reason, detail: publicError(e) }).catch(() => undefined);
       return c.json({ error: reason }, 502);
     }
   });
