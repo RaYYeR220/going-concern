@@ -1,0 +1,15 @@
+{
+  "name": "@going-concern/verifier",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "gc-verify": "./src/main.ts" },
+  "scripts": {
+    "verify": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@going-concern/audit": "workspace:*",
+    "@going-concern/core": "workspace:*"
+  }
+}
