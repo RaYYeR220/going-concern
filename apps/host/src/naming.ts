@@ -30,7 +30,7 @@ import type { AgentRow, Store } from "./store.js";
 /** records an agent may edit on its own name, through its EAC setter role */
 export const AGENT_SETTER_KEYS = ["x-price", "x-status"];
 /** enough ETH for a handful of self-edits at today's gas (~52k gas each) */
-const SELF_EDIT_STIPEND = parseEther("0.00003");
+const SELF_EDIT_STIPEND = parseEther("0.0001");
 const ERC8004_MAINNET = "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432" as Address;
 
 /**
@@ -117,7 +117,15 @@ export function ensNaming(cfg: Config, store: Store, opts: { ethRpc: string; par
             agentURI: `data:application/json;base64,${Buffer.from(JSON.stringify(file)).toString("base64")}`,
             agentWallet: agent,
           });
-          const link = await link8004ToEns(c, { label: row.label, chainId: 1, registry: ERC8004_MAINNET, agentId: reg.agentId });
+          // agent-context quotes the ENSIP-25 key, so any resolver can find and verify the registration
+          const link = await link8004ToEns(c, {
+            label: row.label,
+            chainId: 1,
+            registry: ERC8004_MAINNET,
+            agentId: reg.agentId,
+            context: (key) => `${context}
+On-chain identity: ERC-8004 ${key}`,
+          });
           txs.push(...reg.txs.map((t) => t.hash as string), link.tx.hash);
           store.set(`erc8004:${row.label}`, reg.agentId.toString());
         } catch (e) {
