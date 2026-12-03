@@ -63,11 +63,25 @@ export class GoingConcern {
     if (!wantsHedera) throw new Error(`${name} does not ask to be paid on Hedera (ENSIP-31)`);
 
     const { network, accountId, privateKey } = this.opts.hedera;
+    const chainId = network === "hedera:mainnet" ? 295 : 296;
+
+    // ENS decides who gets paid: only an account the agent consented to (ENSIP-28, signature verified),
+    // only an asset it asked for (ENSIP-31), only on the configured network. Anything else is refused.
+    const payable = await this.payableAccounts(agent, chainId);
+    if (payable.size === 0) throw new Error(`${name} lists no consented account on ${network} (ENSIP-28)`);
+    const assets = new Set(
+      (agent.paymentPreference ?? [])
+        .filter((e) => e.chainId === chainId)
+        .map((e) => (e.address === null ? "0.0.0" : evmToHederaEntity(e.address))),
+    );
     const signer = createClientHederaSigner(accountId, PrivateKey.fromStringECDSA(privateKey.replace(/^0x/, "")), { network });
     const cap = this.opts.maxPerCall ?? 50_000n;
     const client = new x402Client().register(network, new ExactHederaScheme(signer));
-    client.registerPolicy((_v, accepts) => accepts.filter((r) => BigInt(r.amount) <= cap));
+    client.registerPolicy((_v, accepts) =>
+      accepts.filter((r) => r.network === network && payable.has(String(r.payTo)) && assets.has(String(r.asset)) && BigInt(r.amount) <= cap),
+    );
     const res = await wrapFetchWithPayment(fetch, client)(endpoint, {
+      redirect: "error",
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ messages: [{ role: "user", content: prompt }], max_tokens: maxTokens }),
@@ -87,6 +101,24 @@ export class GoingConcern {
       status: res.status,
     };
   }
+  /** 0.0.x ids of the accounts the agent signed ENSIP-28 consent for, on this Hedera network */
+  private async payableAccounts(agent: ResolvedAgent, chainId: number): Promise<Set<string>> {
+    const mirror = chainId === 295 ? "https://mainnet.mirrornode.hedera.com" : "https://testnet.mirrornode.hedera.com";
+    const out = new Set<string>();
+    for (const a of agent.accounts) {
+      if (a.chainId !== chainId || !a.valid) continue;
+      const res = await fetch(`${mirror}/api/v1/accounts/${a.account}`);
+      if (!res.ok) continue;
+      const body = (await res.json()) as { account?: string; deleted?: boolean };
+      if (body.account && !body.deleted) out.add(body.account);
+    }
+    return out;
+  }
+}
+
+/** HTS long-zero EVM address → 0.0.x */
+export function evmToHederaEntity(addr: string): string {
+  return `0.0.${BigInt(addr).toString()}`;
 }
 
 export { resolveAgent, type ResolvedAgent };
