@@ -133,7 +133,9 @@ export function makeTreasury(opts: {
       out = await api.run(method, args);
     } catch (e) {
       if (policy.refusals.length > before) throw new PolicyRefusal(policy.refusals.at(-1)!.reason);
-      release(); // a transfer that failed on chain does not use up the day's allowance
+      // only a failure the network rejected before consensus frees the allowance; anything else may have
+      // executed, so it stays counted (fail closed)
+      if (/precheck|INSUFFICIENT_PAYER_BALANCE|INVALID_SIGNATURE|TOKEN_NOT_ASSOCIATED/i.test(String((e as Error).message))) release();
       throw e;
     }
     if (policy.refusals.length > before) throw new PolicyRefusal(policy.refusals.at(-1)!.reason);
