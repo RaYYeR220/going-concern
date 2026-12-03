@@ -159,3 +159,19 @@ export async function accountExists(client: Client, accountId: string): Promise<
   }
 }
 
+
+/**
+ * An account created by sending HBAR to an EVM address is "hollow" until it
+ * pays for a transaction with its own key. Complete it with a 1-tinybar transfer.
+ */
+export async function ensureCompleted(net: HederaNet, mirror: { get<T>(p: string): Promise<T> }, account: KeyedAccount, to: string): Promise<boolean> {
+  const info = await mirror.get<{ key: unknown }>(`/api/v1/accounts/${account.accountId}`);
+  if (info.key) return false;
+  const c = clientFor(net, account);
+  try {
+    await transferHbar(c, account, to, 1n, "complete account");
+    return true;
+  } finally {
+    c.close();
+  }
+}

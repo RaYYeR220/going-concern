@@ -114,3 +114,21 @@ export type UpstreamChat = ReturnType<typeof makeUpstream>;
 export function vendorOf(upstream: MerchantGenome["upstream"]): Vendor {
   return VENDORS[upstream];
 }
+
+/**
+ * Testnet only: when an agent has no Base USDC (a testnet fleet), it can still
+ * answer through a sandbox endpoint paid by the operator. Every such cost is
+ * booked as "sandbox", never verified, and the host refuses this mode on mainnet.
+ */
+export function makeSandboxUpstream(apiKey: string, model = "mistral-small-3-2-24b-instruct"): UpstreamChat {
+  return async (_upstream, messages, maxTokens) => {
+    const res = await fetch("https://api.venice.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, messages, max_tokens: Math.min(maxTokens, 400), temperature: 0.4 }),
+    });
+    if (!res.ok) throw new Error(`sandbox upstream answered ${res.status}`);
+    const body = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: UpstreamResult["usage"] };
+    return { content: body.choices?.[0]?.message?.content ?? "", model, usage: body.usage, paidMicros: 0n, paymentTx: null, vendor: "sandbox" };
+  };
+}

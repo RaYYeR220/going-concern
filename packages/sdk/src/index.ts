@@ -76,7 +76,8 @@ export class GoingConcern {
     );
     const signer = createClientHederaSigner(accountId, PrivateKey.fromStringECDSA(privateKey.replace(/^0x/, "")), { network });
     const cap = this.opts.maxPerCall ?? 50_000n;
-    const client = new x402Client().register(network, new ExactHederaScheme(signer));
+    // the policy below is the spend control (payee, asset, network, cap); the client's generic defaults would drop HBAR
+    const client = new x402Client().register(network, new ExactHederaScheme(signer)).setSpendControls(false);
     client.registerPolicy((_v, accepts) =>
       accepts.filter((r) => r.network === network && payable.has(String(r.payTo)) && assets.has(String(r.asset)) && BigInt(r.amount) <= cap),
     );

@@ -4,7 +4,7 @@ import { loadConfig, type Config } from "./config.js";
 import { registerBuilderAccount } from "./counterparties.js";
 import { DemoBuyer } from "./demo.js";
 import { Fleet } from "./fleet.js";
-import { clientFor, createBooksTopic, evmAddressOf, keyFromHex, type KeyedAccount } from "./hedera.js";
+import { clientFor, createBooksTopic, ensureCompleted, evmAddressOf, keyFromHex, type KeyedAccount } from "./hedera.js";
 import { Store } from "./store.js";
 
 export interface Runtime {
@@ -52,6 +52,7 @@ export async function boot(makePorts: (cfg: Config, store: Store, fleet: Fleet) 
     const did = await fleet.mirror.accountForEvm(evmAddressOf(dk));
     if (did) {
       registerBuilderAccount(fleet, did, "demo");
+      await ensureCompleted(cfg.HEDERA_NETWORK, fleet.mirror, { accountId: did, key: dk, evmAddress: evmAddressOf(dk) }, accountId).catch(() => false);
       demo = new DemoBuyer(cfg, did, env.DEMO_BUYER_KEY, fleet.demoSecret);
     }
   }

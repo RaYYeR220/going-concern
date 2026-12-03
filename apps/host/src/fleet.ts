@@ -5,7 +5,7 @@ import { Ledger } from "./books.js";
 import type { Config } from "./config.js";
 import { clientFor, keyFromHex, Mirror, type KeyedAccount } from "./hedera.js";
 import type { AgentRow, Store } from "./store.js";
-import { makeUpstream, type UpstreamChat } from "./upstream.js";
+import { makeSandboxUpstream, makeUpstream, type UpstreamChat } from "./upstream.js";
 import { makeTreasury, type Treasury } from "./treasury.js";
 
 /** Everything a live agent needs at runtime. Built from the store, never cached across deaths. */
@@ -34,11 +34,16 @@ export class Fleet {
   private live = new Map<string, AgentRuntime>();
   private locks = new Map<string, Promise<unknown>>();
 
+  private readonly sandboxUpstream: UpstreamChat | null;
+
   constructor(
     readonly cfg: Config,
     readonly store: Store,
   ) {
     this.mirror = new Mirror(cfg.net.mirror);
+    const sandboxKey = process.env.SANDBOX_UPSTREAM_KEY;
+    if (sandboxKey && cfg.HEDERA_NETWORK === "mainnet") throw new Error("the sandbox upstream is testnet-only");
+    this.sandboxUpstream = sandboxKey ? makeSandboxUpstream(sandboxKey) : null;
   }
 
   /** a live agent's runtime; a dying one only when the caller is the one winding it down */
@@ -61,7 +66,7 @@ export class Fleet {
       keyHex,
       client,
       ledger: new Ledger(label, row.booksTopic, client, key, this.store),
-      upstream: makeUpstream(keyHex, MAX_UPSTREAM_PER_CALL_MICROS),
+      upstream: this.sandboxUpstream ?? makeUpstream(keyHex, MAX_UPSTREAM_PER_CALL_MICROS),
       treasury: makeTreasury({
         client,
         accountId: row.accountId,

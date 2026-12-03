@@ -40,6 +40,15 @@ switch (cmd) {
       parentLabel: process.env.ENS_PARENT,
       durationDays: Number(process.env.ENS_DAYS ?? 60),
       fleetTopic: rt.fleetTopic,
+      // on a local fork, block time only moves when a block is mined: warp past the commitment age instead of sleeping
+      waitSeconds: /127\.0\.0\.1|localhost/.test(process.env.ETH_RPC)
+        ? async (s: number) => {
+            const rpc = (method: string, params: unknown[]) =>
+              fetch(process.env.ETH_RPC!, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+            await rpc("evm_increaseTime", [s]);
+            await rpc("evm_mine", []);
+          }
+        : undefined,
     });
     console.log(`fleet registry ${r.registry}`);
     for (const tx of r.txs) console.log(tx);

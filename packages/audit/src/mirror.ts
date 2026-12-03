@@ -81,7 +81,7 @@ export class Mirror {
 
   async topicMessages(topicId: string, afterSeq = 0): Promise<{ seq: number; at: string; payer: string; message: string }[]> {
     const out: { seq: number; at: string; payer: string; message: string }[] = [];
-    let next: string | null = `/api/v1/topics/${topicId}/messages?limit=100&order=asc&sequencenumber=gt:${afterSeq}`;
+    let next: string | null = `/api/v1/topics/${topicId}/messages?limit=100&order=asc${afterSeq > 0 ? `&sequencenumber=gt:${afterSeq}` : ""}`;
     while (next) {
       const r: { messages: MirrorTopicMessage[]; links: { next: string | null } } = await this.get(next);
       for (const m of r.messages) {

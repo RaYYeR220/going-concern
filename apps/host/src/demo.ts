@@ -1,3 +1,4 @@
+import { microsToTinybar } from "@going-concern/audit";
 import { x402Client } from "@x402/core/client";
 import { wrapFetchWithPayment, decodePaymentResponseHeader } from "@x402/fetch";
 import { createClientHederaSigner } from "@x402/hedera";
@@ -42,9 +43,22 @@ export class DemoBuyer {
     const signer = createClientHederaSigner(this.accountId, PrivateKey.fromStringECDSA(this.keyHex.replace(/^0x/, "")), {
       network: this.cfg.net.caip2,
     });
-    const client = new x402Client().register(this.cfg.net.caip2, new ExactHederaScheme(signer));
-    // the demo buyer pays in USDC only and never more than five cents
-    client.registerPolicy((_v, accepts) => accepts.filter((r) => r.asset === this.cfg.net.usdc.tokenId && BigInt(r.amount) <= 50_000n));
+    // our own policy below is the spend control (asset, holdings, cap): the client's generic defaults would drop HBAR
+    const client = new x402Client().register(this.cfg.net.caip2, new ExactHederaScheme(signer)).setSpendControls(false);
+    // the demo buyer never pays more than about five cents, and only in an asset it actually holds enough of
+    const hbarCap = await microsToTinybar(50_000n);
+    const bal = await fetch(`${this.cfg.net.mirror}/api/v1/accounts/${this.accountId}`)
+      .then((r) => r.json() as Promise<{ balance: { balance: number; tokens: { token_id: string; balance: number }[] } }>)
+      .catch(() => null);
+    const usdcHeld = BigInt(bal?.balance.tokens.find((t) => t.token_id === this.cfg.net.usdc.tokenId)?.balance ?? 0);
+    const hbarHeld = BigInt(bal?.balance.balance ?? 0);
+    client.registerPolicy((_v, accepts) =>
+      accepts.filter(
+        (r) =>
+          (r.asset === this.cfg.net.usdc.tokenId && BigInt(r.amount) <= 50_000n && BigInt(r.amount) <= usdcHeld) ||
+          (r.asset === "0.0.0" && BigInt(r.amount) <= hbarCap && BigInt(r.amount) + 50_000_000n <= hbarHeld),
+      ),
+    );
     const paid = wrapFetchWithPayment(fetch, client);
     const res = await paid(`${this.cfg.PUBLIC_URL}/a/${label}/v1/chat/completions`, {
       method: "POST",

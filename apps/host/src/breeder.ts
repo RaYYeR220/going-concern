@@ -57,8 +57,10 @@ export interface AgentStanding {
 }
 
 export const MIN_ALIVE = 2;
-const INSOLVENCY_FLOOR_MICROS = 250_000n; // $0.25: below this an agent cannot pay for another epoch of thinking + fees
-const MIN_CHILD_SEED_MICROS = 500_000n; // $0.50: a child must start well above the insolvency floor
+// $0.25: below this an agent cannot pay for another epoch of thinking + fees (lower on testnet, where seeds are cents)
+const INSOLVENCY_FLOOR_MICROS = BigInt(process.env.INSOLVENCY_FLOOR_MICROS ?? "250000");
+// $0.50: a child must start well above the insolvency floor
+const MIN_CHILD_SEED_MICROS = BigInt(process.env.MIN_CHILD_SEED_MICROS ?? "500000");
 const MAX_CHILD_SEED_MICROS = 3_000_000n;
 
 /**
@@ -322,7 +324,9 @@ export class Breeder {
     await this.ensureBreederUsdc();
     await this.declareBuilderAccounts();
     const out: AgentRow[] = [];
+    const only = process.env.GENESIS_SPECIES; // e.g. "merchant" for a small testnet fleet
     for (let i = 0; i < GENESIS.length; i++) {
+      if (only && GENESIS[i]!.species !== only) continue;
       // idempotent: a rerun after a failure never seeds the same genesis slot twice
       if (this.fleet.store.get(`genesis-slot:${i}`)) continue;
       this.fleet.store.set(`genesis-slot:${i}`, "started");
@@ -582,9 +586,9 @@ export class Breeder {
     const bal = await this.fleet.mirror.balances(prt.row.accountId);
     const baseBal = await this.baseMoney.usdcBalance(prt.row.evm);
     // a child needs fee money in HBAR (account, USDC association, books topic, its first messages)
-    const hbarUsd = 200_000n; // $0.20
+    const hbarUsd = BigInt(process.env.CHILD_HBAR_MICROS ?? "200000"); // $0.20 on mainnet
     const hbarForChild = await microsToTinybar(hbarUsd);
-    const parentHbarFloor = await microsToTinybar(150_000n);
+    const parentHbarFloor = await microsToTinybar(BigInt(process.env.PARENT_HBAR_FLOOR_MICROS ?? "150000"));
     if (bal.hbarTinybar < hbarForChild + parentHbarFloor) return null;
     let left = budget - hbarUsd;
     const usdcCap = BigInt(TREASURY_CAP_USDC_PER_DAY) * 1_000_000n;
