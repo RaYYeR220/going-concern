@@ -81,14 +81,22 @@ const total = rows.reduce(
 );
 const payers = new Set(rows.flatMap(({ b }) => b.externalPayers));
 // provenance: an outside payer whose money came from the fleet or the builder is not an outside payer
-const controlled = new Set([history.breeder, ...history.builderAccounts, ...history.demoAccounts, ...history.members.map((m) => m.account)]);
+const fleetIds = new Set([history.breeder, ...history.members.map((m) => m.account)]);
+const controlled = new Set([...fleetIds, ...history.builderAccounts, ...history.demoAccounts]);
 if (payers.size) console.log("\noutside payers and where their money came from:");
-for (const p of payers) {
-  if (!/^\d+\.\d+\.\d+$/.test(p)) continue;
-  const pr = await payerProvenance(mirror, p, controlled).catch(() => null);
-  if (!pr) continue;
-  console.log(`    ${pr.builderFunded ? "✗" : "·"} ${p} funded by ${pr.fundedBy.join(", ") || "unknown"}${pr.builderFunded ? "  ← funded by the fleet or the builder" : ""}`);
-  if (pr.builderFunded) failures++;
+for (const raw of payers) {
+  // an EVM-address payer is resolved to its account first; anything unresolvable is reported, never skipped
+  let p = raw;
+  if (!/^\d+\.\d+\.\d+$/.test(p)) p = (await mirror.accountForEvm(p).catch(() => null)) ?? "";
+  const pr = p ? await payerProvenance(mirror, p, controlled, fleetIds).catch(() => null) : null;
+  if (!pr) {
+    console.log(`    ? ${raw}: provenance could not be checked`);
+    failures++;
+    continue;
+  }
+  const flag = pr.builderFunded ? "✗" : pr.conclusive ? "·" : "?";
+  console.log(`    ${flag} ${p} funded by ${pr.fundedBy.join(", ") || "unknown"}${pr.builderFunded ? "  ← funded by the fleet or the builder" : pr.conclusive ? "" : "  (history too long to scan: inconclusive)"}`);
+  if (pr.builderFunded || !pr.conclusive) failures++;
 }
 console.log(`\nfleet: external revenue ${usd(total.rev)} from ${payers.size} payers · costs ${usd(total.cost)} · operating ${usd(total.op)}`);
 console.log(failures === 0 ? "\nOK: every claim verified on chain, no top-ups." : `\nFAIL: ${failures} problem(s).`);
