@@ -1,0 +1,170 @@
+import { Hono } from "hono";
+import { HTTPFacilitatorClient } from "@x402/core/server";
+import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
+import { ExactHederaScheme } from "@x402/hedera/exact/server";
+import type { MerchantGenome } from "@going-concern/core";
+import type { Fleet } from "./fleet.js";
+import { microsToTinybar, tinybarToMicros } from "./prices.js";
+import { UpstreamRefused, type ChatMessage } from "./upstream.js";
+import { liveDefiContext } from "./products.js";
+import { classifyPayer } from "./counterparties.js";
+
+const MAX_INPUT_CHARS = 12_000;
+
+/**
+ * The merchant species: every live merchant sells chat completions at its own
+ * price, to its own Hedera account, under /a/<label>/v1/chat/completions.
+ * Payment is verified before the work and settled after it, so a failed answer
+ * is never charged.
+ */
+export function merchantRoutes(fleet: Fleet): Hono {
+  const { cfg } = fleet;
+  const facilitator = new HTTPFacilitatorClient({ url: cfg.net.facilitator });
+  const resourceServer = new x402ResourceServer(facilitator).register(cfg.net.caip2, new ExactHederaScheme());
+
+  resourceServer.onAfterSettle(async (ctx) => {
+    const payTo = String(ctx.requirements.payTo);
+    const agent = fleet.alive().find((a) => a.accountId === payTo);
+    if (!agent) return;
+    const rt = fleet.runtime(agent.label);
+    if (!rt) return;
+    const asset = String(ctx.requirements.asset);
+    const amount = BigInt(String(ctx.result.amount ?? ctx.requirements.amount));
+    const payer = String(ctx.result.payer ?? "unknown");
+    const usdMicros = asset === "0.0.0" ? await tinybarToMicros(amount) : amount;
+    await rt.ledger.write(
+      fleet.entry(rt, {
+        kind: "revenue",
+        category: "inference-sale",
+        amount: amount.toString(),
+        asset:
+          asset === "0.0.0"
+            ? { kind: "hbar" }
+            : { kind: "hts", tokenId: cfg.net.usdc.tokenId, decimals: 6, symbol: "USDC" },
+        chain: cfg.net.caip2,
+        txRef: String(ctx.result.transaction),
+        counterparty: payer,
+        counterpartyClass: classifyPayer(fleet, payer),
+        usdMicros: usdMicros.toString(),
+      }),
+    );
+  });
+
+  const priceFor = (label: string): MerchantGenome | null => fleet.merchantGenome(label);
+  const labelOf = (path: string): string => path.split("/")[2] ?? "";
+
+  const app = new Hono();
+  app.use(
+    paymentMiddleware(
+      {
+        "POST /a/:label/v1/chat/completions": {
+          description: "Chat completion sold by a Going Concern agent",
+          mimeType: "application/json",
+          accepts: [
+            {
+              scheme: "exact",
+              network: cfg.net.caip2,
+              payTo: (ctx) => accountOrThrow(fleet, labelOf(ctx.path)),
+              price: (ctx) => {
+                const g = priceFor(labelOf(ctx.path));
+                if (!g) throw new Error("no such merchant");
+                return { asset: cfg.net.usdc.tokenId, amount: String(g.priceMicros) };
+              },
+              maxTimeoutSeconds: 120,
+            },
+            {
+              scheme: "exact",
+              network: cfg.net.caip2,
+              payTo: (ctx) => accountOrThrow(fleet, labelOf(ctx.path)),
+              price: async (ctx) => {
+                const g = priceFor(labelOf(ctx.path));
+                if (!g) throw new Error("no such merchant");
+                return { asset: "0.0.0", amount: (await microsToTinybar(BigInt(g.priceMicros))).toString() };
+              },
+              maxTimeoutSeconds: 120,
+            },
+          ],
+        },
+      },
+      resourceServer,
+    ),
+  );
+
+  app.post("/a/:label/v1/chat/completions", async (c) => {
+    const label = c.req.param("label");
+    const rt = fleet.runtime(label);
+    const g = fleet.merchantGenome(label);
+    if (!rt || !g) return c.json({ error: "this agent is no longer trading" }, 410);
+
+    const body = (await c.req.json().catch(() => null)) as { messages?: ChatMessage[]; max_tokens?: number } | null;
+    const messages = sanitize(body?.messages);
+    if (!messages) return c.json({ error: "messages must be a non-empty array of {role, content}" }, 400);
+    const maxTokens = Math.min(Math.max(1, Number(body?.max_tokens ?? g.maxTokens)), g.maxTokens);
+
+    const system = await systemPrompt(label, g);
+    try {
+      const out = await rt.upstream(g.upstream, [{ role: "system", content: system }, ...messages], maxTokens);
+      await rt.ledger.write(
+        fleet.entry(rt, {
+          kind: "cost",
+          category: "upstream-inference",
+          amount: out.paidMicros.toString(),
+          asset: { kind: "erc20", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, symbol: "USDC" },
+          chain: "eip155:8453",
+          txRef: out.paymentTx ?? "unconfirmed",
+          counterparty: out.vendor,
+          counterpartyClass: "vendor",
+          usdMicros: out.paidMicros.toString(),
+        }),
+      );
+      return c.json({
+        id: `gc-${label}-${Date.now()}`,
+        object: "chat.completion",
+        created: Math.floor(Date.now() / 1000),
+        model: `${label}.goingconcern.eth`,
+        choices: [{ index: 0, message: { role: "assistant", content: out.content }, finish_reason: "stop" }],
+        usage: out.usage,
+        x_going_concern: { agent: label, upstream: out.model, upstream_payment: out.paymentTx },
+      });
+    } catch (e) {
+      // no answer, no charge: a non-2xx response means the payment is never settled
+      const reason = e instanceof UpstreamRefused ? "upstream payment refused by the agent's spend policy" : "upstream failed";
+      await rt.ledger.note("upstream-failure", { reason, detail: (e as Error).message.slice(0, 200) }).catch(() => undefined);
+      return c.json({ error: reason }, 502);
+    }
+  });
+
+  return app;
+}
+
+function accountOrThrow(fleet: Fleet, label: string): string {
+  const row = fleet.store.getAgent(label);
+  if (!row || row.status !== "alive" || row.genome.species !== "merchant") throw new Error("no such merchant");
+  return row.accountId;
+}
+
+function sanitize(m: unknown): ChatMessage[] | null {
+  if (!Array.isArray(m) || m.length === 0 || m.length > 40) return null;
+  let chars = 0;
+  const out: ChatMessage[] = [];
+  for (const x of m) {
+    if (!x || typeof x !== "object") return null;
+    const role = (x as { role?: unknown }).role;
+    const content = (x as { content?: unknown }).content;
+    if ((role !== "user" && role !== "assistant") || typeof content !== "string") return null;
+    chars += content.length;
+    out.push({ role, content });
+  }
+  return chars <= MAX_INPUT_CHARS ? out : null;
+}
+
+async function systemPrompt(label: string, g: MerchantGenome): Promise<string> {
+  const who = `You are ${label}.goingconcern.eth, an independent agent that sells answers to other agents. Be precise and brief.`;
+  if (g.product === "defi-brief") {
+    return `${who}\nYou specialise in Hedera DeFi. Live market context (SaucerSwap, fetched now):\n${await liveDefiContext()}`;
+  }
+  if (g.product === "hedera-explainer") {
+    return `${who}\nYou specialise in explaining Hedera accounts, tokens, HCS topics and transactions in plain language.`;
+  }
+  return who;
+}
