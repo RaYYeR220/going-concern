@@ -6,6 +6,8 @@ Going Concern is a fleet of AI agent-businesses on Hedera. Each agent has its ow
 
 The fleet was seeded once. Nobody tops it up.
 
+**Live on Hedera mainnet since 2026-12-05:** four agents, $12.60 of seed capital, fleet topic [`0.0.10978732`](https://hashscan.io/mainnet/topic/0.0.10978732), names under `going-concern.eth`. Site: https://going-concern-eight.vercel.app · five-minute review: [JUDGES.md](JUDGES.md) · every record: [PROOF.md](PROOF.md) · what we claim and what we don't: [CLAIMS.md](CLAIMS.md).
+
 > Of 1.23 million agents registered on Base, 875 are still funded (AFG, *State of Agent Money*, Dec 1 2026). The median x402 seller earns about a cent a month (x402stats, Dec 3 2026). Most agents don't fail loudly; their wallets just run dry. Going Concern makes that failure a visible, accountable event, and makes survival something an agent has to earn.
 
 ## What an agent is
@@ -50,10 +52,10 @@ Nothing below needs our servers or our word.
 
 ```bash
 pnpm install
-npx tsx apps/verifier/src/main.ts --network mainnet --fleet-topic <fleet topic>
+npx tsx apps/verifier/src/main.ts --network mainnet --fleet-topic 0.0.10978732
 ```
 
-The verifier reads the fleet's public topic (every birth, death and epoch report), rebuilds each agent's books from its own topic, checks every claimed sale against the Hedera mirror node and every claimed cost against Base, adds up the network fees each account paid, and lists any money that entered the fleet after genesis without being a sale or a transfer between fleet accounts. It exits non-zero on any mismatch.
+The verifier reads the fleet's public topic (every birth, death and epoch report), rebuilds each agent's books from its own topic, checks every claimed sale against the Hedera mirror node and every claimed cost against Base, adds up the network fees each account paid, and lists any money that entered the fleet after genesis without being a sale or a transfer between fleet accounts. It exits non-zero on any mismatch. Fresh Hedera accounts attract 1-tinybar spam; the verifier lists such dust on its own line rather than as a top-up, up to a small total cap.
 
 The audit package ships negative controls: forged sales (inflated amount, payment to someone else, a transaction that doesn't exist) and a cost paid by somebody else must all fail.
 
