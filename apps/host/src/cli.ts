@@ -70,12 +70,22 @@ switch (cmd) {
     console.log(`born ${child.label} ${child.accountId} from ${parent.row.label}`);
     break;
   }
+  case "name": {
+    // register the ENS name of any living agent that did not get one at birth (the audit retries this too)
+    for (const row of rt.fleet.alive()) {
+      if (row.ensName) continue;
+      const art = rt.fleet.runtime(row.label);
+      if (!art) continue;
+      console.log(`${row.label}: ${(await rt.breeder.nameAgent(row.label, art.ledger)) ?? "failed (noted on its books)"}`);
+    }
+    break;
+  }
   case "epoch": {
     const r = await rt.breeder.epoch();
     console.log(JSON.stringify(r, null, 2));
     break;
   }
   default:
-    console.log("usage: cli <status|genesis|epoch>");
+    console.log("usage: cli <status|genesis|ens-setup|name|epoch>");
 }
 process.exit(0);

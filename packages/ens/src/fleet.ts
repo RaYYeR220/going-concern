@@ -89,7 +89,19 @@ export async function sendTx(
   op: string,
   call: Call,
 ): Promise<{ result: unknown; receipt: TransactionReceipt; tx: TxRecord }> {
-  const { request, result } = await ctx.publicClient.simulateContract({ ...call, account: wallet.account } as never);
+  // a load-balanced public RPC can answer from a node a block or two behind the one that mined our last
+  // transaction, so a call into a contract deployed a moment ago may see no code yet: retry those reads
+  let sim: { request: unknown; result: unknown } | undefined;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      sim = await ctx.publicClient.simulateContract({ ...call, account: wallet.account } as never);
+      break;
+    } catch (e) {
+      if (attempt >= 5 || !/returned no data/.test(String((e as Error).message))) throw e;
+      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+    }
+  }
+  const { request, result } = sim;
   const hash = await wallet.writeContract(request as never);
   const receipt = await ctx.publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error(`${op}: transaction ${hash} reverted`);
@@ -149,6 +161,12 @@ export async function deployResolver(
     isAddressEqual(l.args.sender, ctx.breeder.account.address),
   );
   if (!ev) throw new Error("ProxyDeployed event missing");
+  // do not hand back an address the next call cannot see yet (see sendTx)
+  for (let i = 0; i < 10; i++) {
+    const code = await ctx.publicClient.getCode({ address: ev.args.proxyAddress }).catch(() => undefined);
+    if (code && code !== "0x") break;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
   return { resolver: ev.args.proxyAddress, tx };
 }
 

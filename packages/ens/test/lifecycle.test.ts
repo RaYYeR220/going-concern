@@ -72,7 +72,8 @@ const rpcUrl = inject("rpcUrl");
 const { publicClient, testClient, wallet, breeder } = forkClients(rpcUrl);
 
 /** goingconcern.eth itself is a v1 name held by a third party (see NOTES.md); the label is configurable. */
-const FLEET_LABEL = process.env.FLEET_LABEL ?? "going-concern";
+// going-concern.eth is live on mainnet now: the fork registers a fresh parent of its own
+const FLEET_LABEL = process.env.FLEET_LABEL ?? `gc-fork-${Date.now().toString(36)}`;
 const SITE = process.env.FLEET_SITE ?? `https://${FLEET_LABEL}.example`;
 const YEAR = 365n * 86400n;
 

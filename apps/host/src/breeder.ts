@@ -236,12 +236,7 @@ export class Breeder {
         .catch(() => undefined);
     }
 
-    try {
-      const ens = await this.naming.spawn(this.fleet.store.getAgent(label)!, `${this.cfg.PUBLIC_URL}/a/${label}/v1/chat/completions`);
-      this.fleet.store.setEnsName(label, ens.name);
-    } catch (e) {
-      await rt.ledger.note("ens-spawn-failed", { rationale: publicError(e, 300) }).catch(() => undefined);
-    }
+    await this.nameAgent(label, rt.ledger);
 
     this.fleet.store.set(`seed-micros:${label}`, seedUsd.toString());
     if (!parent) this.fleet.store.set("genesis-seed-micros", (BigInt(this.fleet.store.get("genesis-seed-micros") ?? "0") + seedUsd).toString());
@@ -471,6 +466,18 @@ export class Breeder {
     return hbar + usdc + baseUsdc + pos;
   }
 
+  /** Registers the agent's ENS name; a failure is written to its books and retried at the next audit. */
+  async nameAgent(label: string, ledger: { note(kind: string, body: Record<string, unknown>): Promise<unknown> }): Promise<string | null> {
+    try {
+      const ens = await this.naming.spawn(this.fleet.store.getAgent(label)!, `${this.cfg.PUBLIC_URL}/a/${label}/v1/chat/completions`);
+      this.fleet.store.setEnsName(label, ens.name);
+      return ens.name;
+    } catch (e) {
+      await ledger.note("ens-spawn-failed", { rationale: publicError(e, 300) }).catch(() => undefined);
+      return null;
+    }
+  }
+
   async epoch(): Promise<Record<string, unknown>> {
     const n = this.fleet.store.epochs().length + 1;
     const startedAt = new Date().toISOString();
@@ -494,6 +501,16 @@ export class Breeder {
         } catch (e) {
           failures.push({ step: "ens-prune-retry", label: a.label, error: publicError(e, 120) });
         }
+      }
+
+      // a name that could not be registered at birth is retried at every audit
+      for (const row of this.fleet.alive()) {
+        if (row.ensName) continue;
+        const rt = this.fleet.runtime(row.label);
+        if (!rt) continue;
+        const name = await this.nameAgent(row.label, rt.ledger);
+        if (name) await this.announce("named", { label: row.label, name }).catch(() => undefined);
+        else failures.push({ step: "ens-spawn-retry", label: row.label, error: "spawn failed (noted on its books)" });
       }
 
       for (const row of this.fleet.alive()) {
