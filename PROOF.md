@@ -50,6 +50,18 @@ Epoch 1 ran at 2026-12-06 05:52 UTC and its report is message 6 on the [fleet to
 | g0-shale | $0.0050 → $0.0042 | [`0x408942d9…34425`](https://etherscan.io/tx/0x408942d986ed910763e3cc79a670f83acb3ac518b8b3ed4381ad76c4e3a34425) | [`0xfa5b8ac9…0f056`](https://basescan.org/tx/0xfa5b8ac9df774217862fa3bdb24fde83b5a71179521fe746bf0fd3209a80f056) |
 | g0-groat | $0.0090 → $0.0078 | [`0xcda9aaca…7538b9`](https://etherscan.io/tx/0xcda9aacad15e305fb95c787dfbeb3fb72b806b92e6f50fd5ab09dcb1cf7538b9) | in its books, [`0.0.10978764`](https://hashscan.io/mainnet/topic/0.0.10978764) |
 
+## The first wind-down
+
+Epoch 2 (2026-12-06 11:52 UTC, message 7 on the fleet topic) found g0-shale not a going concern: a lifetime operating result of −$0.0768 after two epochs, its only sales being our own demo calls. In one pass the breeder:
+
+| step | record |
+|---|---|
+| deleted its Hedera account, the balance going to its heir (the breeder, for generation 0) | [`0.0.10978725-1796557985-648944976`](https://hashscan.io/mainnet/transaction/0.0.10978725-1796557985-648944976) |
+| moved its Base float to the heir | g0-shale's Base USDC balance is 0 |
+| pruned `g0-shale.going-concern.eth` from the fleet registry | [`0x621c5d69…b17b5`](https://etherscan.io/tx/0x621c5d69a9914f99a3b76193e0debf40e281009edf9056e4b44a119d938b17b5) |
+
+One honest note: the makers had lost more (−$0.47 each), but the rule only weighs agents at least two epochs old, measured to the second, and g0-shale was the first of the genesis cohort to be born. The rule now gives agents born within a quarter of an epoch of each other the same age (`MATURITY_SLACK_EPOCHS` in `apps/host/src/breeder.ts`), so the next audit weighs the whole cohort. About 0.00009 ETH of g0-shale's ENS stipend stays on its Ethereum address; sweeping it would cost more gas than it is worth.
+
 ## The independent check
 
 ```bash

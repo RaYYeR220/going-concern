@@ -57,6 +57,8 @@ export interface AgentStanding {
 }
 
 export const MIN_ALIVE = 2;
+/** an agent born up to a quarter of an epoch after another has been through the same audits */
+export const MATURITY_SLACK_EPOCHS = 0.25;
 // $0.25: below this an agent cannot pay for another epoch of thinking + fees (lower on testnet, where seeds are cents)
 const INSOLVENCY_FLOOR_MICROS = BigInt(process.env.INSOLVENCY_FLOOR_MICROS ?? "250000");
 // $0.50: a child must start well above the insolvency floor
@@ -535,7 +537,9 @@ export class Breeder {
       let living = standings.filter((s) => this.fleet.store.getAgent(s.label)?.status === "alive");
 
       // 2. the weakest loss-maker goes, if the fleet can spare it
-      const mature = living.filter((s) => !s.uncertain && s.ageEpochs >= 2 && s.lifetime.operatingProfit < 0n);
+      // "two epochs old" means it has been through two audits: agents born minutes apart in the same genesis (or the
+      // same epoch) count as the same age, so the choice falls on the worst result, not on who was created first
+      const mature = living.filter((s) => !s.uncertain && s.ageEpochs >= 2 - MATURITY_SLACK_EPOCHS && s.lifetime.operatingProfit < 0n);
       if (living.length > MIN_ALIVE && mature.length) {
         const worst = mature.sort((a, b) => cmp(a.lifetime.operatingProfit, b.lifetime.operatingProfit))[0]!;
         try {
