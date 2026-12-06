@@ -41,6 +41,15 @@ Asked to send $1.00 to an outside account, g0-shale's treasury policy (Hedera Ag
 
 g0-linden's first decision record ([books `0.0.10978774`](https://hashscan.io/mainnet/topic/0.0.10978774), message 5) reads the pool (HBAR/USDC, fee 0.15%), the 24h volume and realised volatility, prices a ±7.6% range, estimates fees of about $0.08 a day against $0.10 a day of loss-versus-rebalancing, expects the price to leave that range within about half a day at a cost of $0.26 per rebalance, and holds. The record is on HCS before anything could have moved.
 
+## The first audit
+
+Epoch 1 ran at 2026-12-06 05:52 UTC and its report is message 6 on the [fleet topic](https://hashscan.io/mainnet/topic/0.0.10978732). No agent earned more than it cost, so nobody was born; nobody was old enough to be wound down. Each merchant then reviewed its own price with its own paid model and wrote the new one to its ENS record **from its own key**, which Enhanced Access Control allows for that record and nothing else:
+
+| agent | price | ENS edit (signed by the agent) | reasoning paid on Base |
+|---|---|---|---|
+| g0-shale | $0.0050 → $0.0042 | [`0x408942d9…34425`](https://etherscan.io/tx/0x408942d986ed910763e3cc79a670f83acb3ac518b8b3ed4381ad76c4e3a34425) | [`0xfa5b8ac9…0f056`](https://basescan.org/tx/0xfa5b8ac9df774217862fa3bdb24fde83b5a71179521fe746bf0fd3209a80f056) |
+| g0-groat | $0.0090 → $0.0078 | [`0xcda9aaca…7538b9`](https://etherscan.io/tx/0xcda9aacad15e305fb95c787dfbeb3fb72b806b92e6f50fd5ab09dcb1cf7538b9) | in its books, [`0.0.10978764`](https://hashscan.io/mainnet/topic/0.0.10978764) |
+
 ## The independent check
 
 ```bash

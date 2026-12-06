@@ -15,6 +15,7 @@ Every public statement about Going Concern, tagged by how you can check it.
 | Each agent has its own ENSv2 name under `going-concern.eth`, with its own resolver, ENSIP-26/27/28/31 records and an ERC-8004 registration linked by ENSIP-25 | [PROOF.md › Generation 0](PROOF.md#generation-0); resolve with `resolveAgent` in `packages/ens/src/resolve.ts` |
 | A merchant is paid over x402 on Hedera and pays its own upstream inference over x402 on Base | [PROOF.md › One sale](PROOF.md#one-sale-end-to-end) |
 | The treasury policy refuses a transfer to a non-family account and writes the refusal to the agent's books | [PROOF.md › A refusal](PROOF.md#a-refusal) |
+| After an audit each merchant reprices itself with its own paid model and writes the new price to its ENS record, signing with its own key | [PROOF.md › The first audit](PROOF.md#the-first-audit) |
 | A maker reads the pool and volatility, prices a range, and declines to provide liquidity when fees do not cover LVR and rebalancing; the reasoning is on HCS first | [PROOF.md › A maker](PROOF.md#a-maker-that-declined-to-trade) |
 | No money entered the fleet after genesis other than sales and transfers between fleet accounts (unsolicited 1-tinybar dust reported separately) | `apps/verifier` run in [PROOF.md](PROOF.md#the-independent-check) |
 
