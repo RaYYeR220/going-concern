@@ -85,6 +85,23 @@ export interface Inflow {
 }
 
 /**
+ * Unsolicited dust. Spam accounts send 1 tinybar to freshly created Hedera accounts (it happened to this
+ * fleet within minutes of genesis). An inflow this small cannot fund anything, so it is reported on its own
+ * line instead of as a top-up; past the total cap every such inflow counts as a top-up again.
+ */
+export const DUST = { hbarTinybar: 10_000n, usdcMicros: 10n, totalHbarTinybar: 1_000_000n, totalUsdcMicros: 100n };
+
+export function splitDust(inflows: Inflow[]): { material: Inflow[]; dust: Inflow[] } {
+  const isHbar = (x: Inflow) => x.asset === "HBAR";
+  const small = inflows.filter((x) => BigInt(x.amount) <= (isHbar(x) ? DUST.hbarTinybar : DUST.usdcMicros));
+  const sum = (xs: Inflow[]) => xs.reduce((a, x) => a + BigInt(x.amount), 0n);
+  const withinCap =
+    sum(small.filter(isHbar)) <= DUST.totalHbarTinybar && sum(small.filter((x) => !isHbar(x))) <= DUST.totalUsdcMicros;
+  if (!withinCap) return { material: inflows, dust: [] };
+  return { material: inflows.filter((x) => !small.includes(x)), dust: small };
+}
+
+/**
  * "Seeded once, never topped up": after genesis, money may enter a fleet
  * account only from (a) another fleet account (a parent funding a child, an
  * estate going to an heir) or (b) a payment the receiving agent booked as

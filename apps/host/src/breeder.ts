@@ -9,7 +9,7 @@ import {
   type Client,
 } from "@hiero-ledger/sdk";
 import type { Genome, MerchantGenome } from "@going-concern/core";
-import { SAUCERSWAP_V2, findTopUps, microsToTinybar, readFleet, rebuildBooks, tinybarToMicros, toMirrorTxId, type Books } from "@going-concern/audit";
+import { SAUCERSWAP_V2, findTopUps, microsToTinybar, readFleet, rebuildBooks, splitDust, tinybarToMicros, toMirrorTxId, type Books } from "@going-concern/audit";
 import type { BaseMoney } from "./base.js";
 import { fitAnnouncement } from "./books.js";
 import { classifyPayer, registerBuilderAccount } from "./counterparties.js";
@@ -589,10 +589,11 @@ export class Breeder {
           });
           for (const e of b.entries) if (e.entry.kind === "revenue" && e.verdict === "verified" && (e.chainClass === "external" || e.chainClass === "demo")) booked.add(toMirrorTxId(e.entry.txRef));
         }
-        const tops = await findTopUps(this.fleet.mirror, history, booked, new Set([this.cfg.HEDERA_NETWORK === "mainnet" ? "0.0.10571514" : "0.0.7162784"]), new Set(SAUCERSWAP_V2[this.cfg.HEDERA_NETWORK]), this.cfg.net.usdc.tokenId);
+        const inflows = await findTopUps(this.fleet.mirror, history, booked, new Set([this.cfg.HEDERA_NETWORK === "mainnet" ? "0.0.10571514" : "0.0.7162784"]), new Set(SAUCERSWAP_V2[this.cfg.HEDERA_NETWORK]), this.cfg.net.usdc.tokenId);
+        const { material: tops, dust } = splitDust(inflows);
         let micros = 0n;
         for (const t of tops) micros += t.asset === "HBAR" ? await tinybarToMicros(BigInt(t.amount)) : BigInt(t.amount);
-        this.fleet.store.set("topups", JSON.stringify({ count: tops.length, micros: micros.toString(), checkedAt: new Date().toISOString(), txs: tops.slice(0, 10).map((t) => t.tx) }));
+        this.fleet.store.set("topups", JSON.stringify({ count: tops.length, micros: micros.toString(), checkedAt: new Date().toISOString(), txs: tops.slice(0, 10).map((t) => t.tx), dustCount: dust.length }));
       } catch (e) {
         failures.push({ step: "top-up-check", label: "fleet", error: publicError(e, 120) });
       }

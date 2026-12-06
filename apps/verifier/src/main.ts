@@ -12,7 +12,7 @@
  *    revenue nor a transfer between fleet accounts ("never topped up")
  * Exit code 1 if any claim fails to verify or a top-up is found.
  */
-import { Mirror, SAUCERSWAP_V2, classifierFor, findTopUps, payerProvenance, readFleet, rebuildBooks, toMirrorTxId, type Books } from "@going-concern/audit";
+import { DUST, Mirror, SAUCERSWAP_V2, classifierFor, findTopUps, payerProvenance, readFleet, rebuildBooks, splitDust, toMirrorTxId, type Books } from "@going-concern/audit";
 
 const args = new Map<string, string>();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i]!.replace(/^--/, ""), process.argv[i + 1] ?? "");
@@ -70,10 +70,15 @@ for (const { m, b } of rows) {
   }
 }
 
-const topUps = await findTopUps(mirror, history, booked, FACILITATOR_FEE_PAYERS, new Set(SAUCERSWAP_V2[network === "testnet" ? "testnet" : "mainnet"]), USDC);
+const inflows = await findTopUps(mirror, history, booked, FACILITATOR_FEE_PAYERS, new Set(SAUCERSWAP_V2[network === "testnet" ? "testnet" : "mainnet"]), USDC);
+const { material: topUps, dust } = splitDust(inflows);
 console.log(`\ntop-ups after genesis: ${topUps.length}`);
 for (const t of topUps) console.log(`    ✗ ${t.account} ← ${t.from} ${t.asset} ${t.amount} (${t.tx})`);
 failures += topUps.length;
+if (dust.length) {
+  const tinybar = dust.filter((d) => d.asset === "HBAR").reduce((a, d) => a + BigInt(d.amount), 0n);
+  console.log(`unsolicited dust (≤${DUST.hbarTinybar} tinybar each, not capital): ${dust.length} inflows, ${tinybar} tinybar in all, from ${[...new Set(dust.map((d) => d.from))].join(", ")}`);
+}
 
 const total = rows.reduce(
   (a, { b }) => ({ rev: a.rev + b.revenueExternal, cost: a.cost + b.vendorCosts + b.networkFees, op: a.op + b.operatingProfit }),
